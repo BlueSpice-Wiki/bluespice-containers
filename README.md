@@ -45,8 +45,7 @@ The build fails if the selected edition is not available, if a value is invalid 
 | `INTERNAL_PARALLEL_RUNJOBS_SERVICE_MODE`   | `standalone`                         | No      | `wiki.type` of `parallel-runjobs-service` |
 | `INTERNAL_ENABLE_FARM`                     | `false`                              | No      | Enables the wiki farm (`LocalSettings.d/Farm.Base.pre.php`) |
 | `INTERNAL_ENABLE_FARM_SHARED_SEARCH`       | `false`                              | No      | Unified search over all farm instances |
-| `INTERNAL_ENABLE_FARM_SHARED_USER_SESSION` | `false`                              | No      | Shared users, user sessions and global access control |
-| `INTERNAL_ENABLE_FARM_SHARED_DATABASE`     | `false`                              | No      | Additional shared database tables |
+| `INTERNAL_ENABLE_FARM_SHARED_USER_SESSION` | `false`                              | No      | Shared users, user sessions and global access control. Extension:BlueSpiceWikiFarm then also shares all tables that map identities to users (e.g. `openid_connect`, `oathauth_devices`) |
 | `INTERNAL_ENABLE_FARM_SHARED_JOBQUEUE`     | `false`                              | Disable only | Redis/Valkey job queue. Requires `JOBQUEUE_HOST` |
 | `INTERNAL_ENABLE_FARM_SHARED_RESOURCES`    | `false`                              | No      | Shared resources wiki (`-shared`) for templates, files, etc. of all farm instances |
 | `INTERNAL_FARM_INSTANCE_LIMIT`             | `''`                                 | No      | Maximum number of farm instances (sub-wikis). Empty or `0` means unlimited. Not bound to an edition, set it by build arg, e.g. `--build-arg INTERNAL_FARM_INSTANCE_LIMIT=30` |
@@ -54,6 +53,22 @@ The build fails if the selected edition is not available, if a value is invalid 
 | `INTERNAL_BOOTSTRAPER`                     | `/app/conf/StandardBootstrapper.php` | No      | Bootstrapper of the codebase. Farms use `/app/bluespice/w/extensions/BlueSpiceWikiFarm/WikiFarm.setup.php`, which includes the Standard Bootstrapper through `$wgWikiFarmConfig_LocalSettingsAppendPath` |
 
 `INTERNAL_ENABLE_FARM_*` flags only have an effect if `INTERNAL_ENABLE_FARM=true`.
+
+Which tables of product features (notifications, read confirmations, ...) are shared across the farm is not an infrastructure setting. It is defined by the codebase (`$GLOBALS['wgSharedTables']` in `_bluespice/settings.d/`). Shared feature tables require shared users, as their rows reference user IDs.
+
+### Shared users and sessions for BlueSpice Classic FARM
+
+BlueSpice Classic FARM does not share users and sessions by default. It can be enabled in `WIKI_PRE_INIT_SETTINGS_FILE`. `WIKI_POST_INIT_SETTINGS_FILE` is too late, as Extension:BlueSpiceWikiFarm applies it while the bootstrapper runs:
+
+```php
+<?php
+$GLOBALS['wgWikiFarmConfig_shareUsers'] = true;
+$GLOBALS['wgWikiFarmConfig_shareUserSessions'] = true;
+```
+
+- Do not enable `$wgWikiFarmConfig_useGlobalAccessControl`, as it is not compatible with Extension:BlueSpicePermissionManager.
+- Run the database update once afterwards, as updates are only run automatically on a version change: `run-maintenance update --quick --doshared`
+- Existing farm instances have separate user tables. They must be merged before enabling it.
 
 `INTERNAL_PRODUCT` and `INTERNAL_EDITION` are available as ENV variables to every PHP process of the container (web, CLI, `docker exec`), see `/app/conf/init.php`. The codebase should use them instead of its `BLUESPICE-PRODUCT`/`BLUESPICE-EDITION` files, because `BLUESPICE-EDITION` is only the default edition of a codebase that may serve several editions:
 

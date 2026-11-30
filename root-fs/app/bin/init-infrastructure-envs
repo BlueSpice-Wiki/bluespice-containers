@@ -39,7 +39,6 @@ keys=(
 	INTERNAL_ENABLE_FARM
 	INTERNAL_ENABLE_FARM_SHARED_SEARCH
 	INTERNAL_ENABLE_FARM_SHARED_USER_SESSION
-	INTERNAL_ENABLE_FARM_SHARED_DATABASE
 	INTERNAL_ENABLE_FARM_SHARED_JOBQUEUE
 	INTERNAL_ENABLE_FARM_SHARED_RESOURCES
 	INTERNAL_FARM_INSTANCE_LIMIT
@@ -53,7 +52,6 @@ declare -A values=(
 	[INTERNAL_ENABLE_FARM]=false
 	[INTERNAL_ENABLE_FARM_SHARED_SEARCH]=false
 	[INTERNAL_ENABLE_FARM_SHARED_USER_SESSION]=false
-	[INTERNAL_ENABLE_FARM_SHARED_DATABASE]=false
 	[INTERNAL_ENABLE_FARM_SHARED_JOBQUEUE]=false
 	[INTERNAL_ENABLE_FARM_SHARED_RESOURCES]=false
 	# Maximum number of farm instances (sub-wikis). Empty or 0 means unlimited.
@@ -67,6 +65,11 @@ declare -A values=(
 
 # Features of the edition that depend on the deployment as well (e.g. available services of the stack).
 # These can be disabled at runtime, but not enabled. All other keys (including unknown ones) are locked.
+# Keys that are not supported anymore, with the reason. They are ignored with a warning.
+declare -A removedKeys=(
+	[INTERNAL_ENABLE_FARM_SHARED_DATABASE]="Shared tables of product features are defined by the codebase (\$wgSharedTables). Tables mapping identities to users are shared by Extension:BlueSpiceWikiFarm, if INTERNAL_ENABLE_FARM_SHARED_USER_SESSION=true"
+)
+
 runtimeKeys=(
 	INTERNAL_ENABLE_FARM_SHARED_JOBQUEUE
 )
@@ -89,6 +92,10 @@ readEnvFile() {
 		if [ "$mode" == "build" ] && [[ "$key" == "INTERNAL_PRODUCT" || "$key" == "INTERNAL_EDITION" ]]; then
 			echo "ERROR: $key must not be set in $file. It is derived from the codebase" >&2
 			exit 1
+		fi
+		if [[ -v "removedKeys[$key]" ]]; then
+			echo "WARNING: Ignoring $key in $file, as it is not supported anymore. ${removedKeys[$key]}" >&2
+			continue
 		fi
 		if [[ ! -v "values[$key]" ]]; then
 			# Unknown keys of the codebase are passed through

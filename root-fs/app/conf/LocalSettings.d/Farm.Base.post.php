@@ -48,9 +48,11 @@ if ( $s3Used ) {
 	$GLOBALS['wgWikiFarmConfig_instanceStorageBackend'] = $GLOBALS['mwsgFileStorageBackend'];
 }
 
-// Share avatars across the farm, as users are shared
+// Share avatars across the farm, if users are shared
+// Checks the actual farm config, not the flag, so this also applies if shared users are enabled
+// in `WIKI_PRE_INIT_SETTINGS_FILE` (e.g. for BlueSpice Classic FARM)
 // The S3 container paths for `instances-public` are set up in `Common.FileStorage.post.php`
-if ( bsInfrastructureFlag( 'INTERNAL_ENABLE_FARM_SHARED_USER_SESSION' ) ) {
+if ( $GLOBALS['wgWikiFarmConfigInternal']->get( 'shareUsers' ) ) {
 	if ( $s3Used ) {
 		$GLOBALS['bsgAvatarContainer'] = 'instances-public';
 	} else {

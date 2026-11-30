@@ -33,9 +33,6 @@ if ( !defined( 'MEDIAWIKI' ) ) {
 		if ( bsInfrastructureFlag( 'INTERNAL_ENABLE_FARM_SHARED_SEARCH' ) ) {
 			require_once "$settingsDir/Farm.SharedSearch.pre.php";
 		}
-		if ( bsInfrastructureFlag( 'INTERNAL_ENABLE_FARM_SHARED_DATABASE' ) ) {
-			require_once "$settingsDir/Farm.SharedDatabase.pre.php";
-		}
 		if ( bsInfrastructureFlag( 'INTERNAL_ENABLE_FARM_SHARED_JOBQUEUE' ) ) {
 			require_once "$settingsDir/Farm.SharedJobQueue.pre.php";
 		}
@@ -63,9 +60,6 @@ if ( !defined( 'MEDIAWIKI' ) ) {
 		require_once "$settingsDir/Farm.Base.post.php";
 		if ( bsInfrastructureFlag( 'INTERNAL_ENABLE_FARM_SHARED_SEARCH' ) ) {
 			require_once "$settingsDir/Farm.SharedSearch.post.php";
-		}
-		if ( bsInfrastructureFlag( 'INTERNAL_ENABLE_FARM_SHARED_DATABASE' ) ) {
-			require_once "$settingsDir/Farm.SharedDatabase.post.php";
 		}
 	}
 

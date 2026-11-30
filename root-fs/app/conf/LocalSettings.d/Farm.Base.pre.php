@@ -20,7 +20,10 @@ if ( ctype_digit( $instanceLimit ) && (int)$instanceLimit > 0 ) {
 unset( $instanceLimit );
 $GLOBALS['wgSharedDB'] = $GLOBALS['wgDBname'];
 $GLOBALS['wgSharedPrefix'] = $GLOBALS['wgDBprefix'];
-$GLOBALS['wgSharedTables'] = [ 'bs_translationtransfer_translations' ];
+// Shared tables are defined by the codebase (product features) and Extension:BlueSpiceWikiFarm (shared users).
+// Must be reset, as MediaWiki shares `user`, `user_properties` and `user_autocreate_serial` by default,
+// which would share users in every farm, as `$wgSharedDB` is set above.
+$GLOBALS['wgSharedTables'] = [];
 
 if ( $cacheUsed === 'redis' || $cacheUsed === 'valkey' ) {
 	$GLOBALS['wgWikiFarmConfig_maintenanceScreenLoadCallback'] = static function () {
