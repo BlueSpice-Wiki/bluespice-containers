@@ -98,6 +98,12 @@ $GLOBALS['mwsgWireServiceApiKey'] = getenv( 'INTERNAL_WIRE_API_KEY' );
 $GLOBALS['mwsgWireServiceUrl'] = bsAssembleURL( 'WIRE_PROTOCOL', 'WIRE_HOST', 'WIRE_PORT' );
 $GLOBALS['mwsgWireServiceWebsocketUrl'] = $GLOBALS[ 'wgServer' ] . ( trim( getenv( 'WIKI_BASE_PATH' ) ?: '/' ) ) . '_wire';
 
+// `bluespice/statisticsdashboard` service configuration
+// For reading the metrics
+$GLOBALS['bsgStatisticsApiKey'] = trim( getenv( 'INTERNAL_STATISTICS_API_KEY' ) ?: '' );
+$GLOBALS['bsgStatisticsGrafanaDashboardBaseUrl'] = $GLOBALS['wgServer'] . ( trim( getenv( 'WIKI_BASE_PATH' ) ?: '/' ) )
+	. '_statisticsdashboard/d-solo/BlueSpice/bluespice?orgId=1';
+
 // Extension:WikiRAG configuration
 $GLOBALS['wgWikiRAGTarget'] = [
 	'type' => 'local-directory',
