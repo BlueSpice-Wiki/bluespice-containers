@@ -1,0 +1,24 @@
+{{- range $key, $value := .Values.wikiServicesVolume }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $key }}
+  namespace: {{ default "default" $.Release.Namespace }}
+  {{- with $value.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if $value.storageClassName }}
+  storageClassName: {{ $value.storageClassName }}
+  {{- end }}
+  accessModes:
+    {{- range $mode := $value.accessModes }}
+    - {{ $mode }}
+    {{- end }}
+  resources:
+    requests:
+      storage: {{ default "5Gi" $value.resources.requests.storage }}
+
+---
+{{- end }}

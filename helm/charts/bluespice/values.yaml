@@ -1,0 +1,438 @@
+# Global values
+global:
+  imagePullPolicy: IfNotPresent
+  regcred: ""
+  regcredName: ""
+  # Security settings for pods.
+  # For OpenShift, fsGroup is often required to grant volume access to the pod's random user ID.
+  # The fsGroup value may need to be adjusted based on the OpenShift project's allocated supplemental group range.
+  podSecurityContext:
+    # fsGroup: 1000770000
+
+  # Security settings for containers. These are best practices for hardening containers.
+  containerSecurityContext: {}
+  svc:
+    type: ClusterIP
+    port: 80
+  image:
+    repository: bluespice   # Docker Hub; override for private registry
+    backendrepo: bluespice  # Docker Hub; override for private registry
+    wikiTag: "5.2"          # defaults to chart appVersion when empty
+    backendTag: "5.2"       # defaults to chart appVersion when empty
+
+  # Extra volumes added to all wiki, stateless, and stateful deployments
+  extraVolumes:
+    # Example adding a custom CA
+    #my-custom-ca:
+    #  configMap:
+    #    name: custom-trustbundle
+    #    items:
+    #    - key: bundle.pem
+    #      path: ca-certificates.crt
+
+  # Extra volumes mounts added to all wiki, stateless, and stateful deployments
+  extraVolumeMounts:
+    # Example adding a custom CA mount
+    #my-custom-ca:
+    #  mountPath: /etc/ssl/certs
+
+# AI service settings (future use)
+ai:
+  enabled: false
+
+#if needed change tls secret and add annottations.
+ingress:
+    enabled: true
+    ingressAnnotations: {}
+    wireAnnotations: {}
+    tls: true
+    name: wiki-web
+    tlsSecret: wiki-ingress-cert
+    ingressClassName: ""
+
+# Optional frontend cache (Varnish). When enabled, ingress path / targets this
+# service instead of ingress.name, and it forwards to backendHost:backendPort.
+frontendcache:
+  enabled: false
+  name: frontendcache
+  replicas: 1
+  backendHost: wiki-web
+  backendPort: 80
+  port: 80
+  targetPort: 80
+  serviceAnnotations: {}
+  deploymentAnnotations: {}
+  podAnnotations: {}
+  podLabels: {}
+  extraVolumes: {} # merged with global.extraVolumes
+  extraVolumeMounts: {} # merged with global.extraVolumeMounts
+  livenessProbe: {}
+  readinessProbe: {}
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+## If required, update kuberntes specific configs like resources, probes etc.
+## Enable wikiServicesCombineWebAndTask to run wiki-web and wiki-task in one pod
+## when RWX is not available. Both containers will share the same PVC mounts.
+wikiServicesCombineWebAndTask: false
+wikiServices:
+  wiki-web:
+    name: wiki-web
+    serviceAnnotations: {}
+    deploymentAnnotations: {}
+    podAnnotations: {}
+    podLabels: {}
+    ports: []
+    replicas: 1
+    serviceEnabled: true
+    targetPort: 9090
+    args: ["start-web"]    
+    vpa:
+      enabled: false
+      updatePolicy: {}
+      resourcePolicy: {}
+    hpa:
+      enabled: false
+      minReplicas: 1
+      maxReplicas: 3
+      metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 80
+      behavior: {}
+    volumes:
+      - path: /data
+        name: wiki
+        claim: wiki-pvc   # set to existing PVC name; falls back to <name>-pvc if omitted
+        subPath: wiki     # init-container writes into wiki/ subdirectory on the PVC
+    extraVolumes: {} # merged with global.extraVolumes
+    extraVolumeMounts: {} # merged with global.extraVolumeMounts
+    livenessProbe: {}
+    readinessProbe: {}
+    resources: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+
+  wiki-task:
+    name: wiki-task
+    serviceAnnotations: {}
+    serviceEnabled: false
+    deploymentAnnotations: {}
+    targetPort: 9090
+    podAnnotations: {}
+    podLabels: {}
+    ports: []
+    replicas: 1
+    extraEnv:
+      BACKUP_HOUR: "02"
+    args: ["start-installer && start-task --runAll"]
+    livenessProbe: {}
+    readinessProbe: {}
+    resources: {}
+    volumes:
+      - path: /data
+        name: wiki
+        claim: wiki-pvc
+        subPath: wiki
+    extraVolumes: {} # merged with global.extraVolumes
+    extraVolumeMounts: {} # merged with global.extraVolumeMounts
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+
+# Wiki-wide configuration shared by wiki-web and wiki-task.
+wikiEnv:
+  # Updated env variables to be passed to wiki deployment.
+  configEnv:
+    VERSION: ""
+    EDITION: "free"         # free = Docker Hub images; pro = private registry
+    WIKI_NAME: "BlueSpice"
+    WIKI_LANG: "en"
+    WIKI_PASSWORDSENDER: 
+    WIKI_EMERGENCYCONTACT: 
+    WIKI_BASE_PATH: "/" # must end in '/'
+    WIKI_ARTICLE_PATH: "wiki"
+    WIKI_HOST: "localhost"  # set to your domain in production
+    WIKI_PORT: "80"
+    WIKI_PROTOCOL: "http"
+    WIKI_INITIAL_ADMIN_USER: "Admin"
+    WIKI_INITIAL_ADMIN_PASS: ""  # leave empty to auto-generate; read from /data/initialAdminPassword
+    DB_USER: "bluespice"
+    DB_HOST: "database"
+    DB_NAME: "bluespice"
+    DB_PREFIX: ""
+    SMTP_HOST: ""
+    SMTP_PORT: ""
+    SMTP_USER: ""
+    SMTP_PASS: ""
+    SMTP_IDHOST: ""
+    SEARCH_HOST: ""
+    SEARCH_PORT: ""
+    SEARCH_PROTOCOL: ""
+    SEARCH_USER: ""
+
+  # Required only if yo are going to use external database.
+  secretEnv:
+    DB_PASS : ""  # supply at install time via --set/--set-file; do not commit real secrets
+    SEARCH_PASS: ""
+  existingSecret:
+    name: ""        # if set, reuse this Secret and skip creation
+    dbKey: DB_PASS
+    searchKey: SEARCH_PASS
+  extraEnvFrom:
+    - secretRef:
+        name: internal-wiki-secrets
+
+# Update the storage class name and storage capacity of wiki pvc.
+wikiServicesVolume:
+  wiki-pvc:
+    annotations: {}
+    storageClassName: ""
+    accessModes: ["ReadWriteMany"]  # use ReadWriteOnce + wikiServicesCombineWebAndTask: true if RWX unavailable
+    resources:
+      requests:
+        storage: "5Gi"
+
+
+# Value overrides for stateless backend services. Update k8s specific configs if required.
+
+statelessbackendServices:
+  diagram:
+    enabled: true
+    name: diagram
+    serviceAnnotations: {}
+    replicas: 1
+    port: 80  
+    targetPort: 8080
+    hpa:
+      enabled: false
+      minReplicas: 1
+      maxReplicas: 3
+      metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 80
+      behavior: {}
+    extraVolumes: {} # merged with global.extraVolumes
+    extraVolumeMounts: {} # merged with global.extraVolumeMounts
+    livenessProbe: {}
+    readinessProbe: {}
+    resources: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+  pdf:
+    enabled: true
+    name: pdf
+    serviceAnnotations: {}
+    replicas: 1
+    port: 8080  
+    targetPort: 8080
+    hpa:
+      enabled: false
+      minReplicas: 1
+      maxReplicas: 3
+      metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 80
+      behavior: {}
+    extraVolumes: {} # merged with global.extraVolumes
+    extraVolumeMounts: {} # merged with global.extraVolumeMounts
+    livenessProbe: {}
+    readinessProbe: {}
+    resources: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+  formula:
+    enabled: true
+    name: formula
+    serviceAnnotations: {}
+    replicas: 1
+    port: 10044
+    targetPort: 10044
+    hpa:
+      enabled: false
+      minReplicas: 1
+      maxReplicas: 3
+      metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target:
+              type: Utilization
+              averageUtilization: 80
+      behavior: {}
+    extraVolumes: {} # merged with global.extraVolumes
+    extraVolumeMounts: {} # merged with global.extraVolumeMounts
+    livenessProbe: {}
+    readinessProbe: {}
+    resources: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+  cache:
+    enabled: true
+    name: cache
+    serviceAnnotations: {}
+    replicas: 1
+    port: 11211
+    targetPort: 11211
+    extraVolumes: {} # merged with global.extraVolumes
+    extraVolumeMounts: {} # merged with global.extraVolumeMounts
+    livenessProbe: {}
+    readinessProbe: {}
+    resources: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+  collabpads:
+    enabled: true
+    name: collabpads
+    serviceAnnotations: {}
+    replicas: 1
+    port: 80
+    targetPort: 8080
+    extraVolumes: {} # merged with global.extraVolumes
+    extraVolumeMounts: {} # merged with global.extraVolumeMounts
+    livenessProbe: {}
+    readinessProbe: {}
+    resources: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    configEnv:
+      COLLABPADS_BACKEND_WIKI_BASEURL: http://wiki-web
+      COLLABPADS_BACKEND_MONGO_DB_HOST: collabpads-database
+      COLLABPADS_BACKEND_MONGO_DB_PORT: "27017"
+      COLLABPADS_BACKEND_LOG_LEVEL: error
+      COLLABPADS_BACKEND_PORT: "8080"
+      COLLABPADS_BACKEND_MONGO_DB_NAME: collabpads
+      COLLABPADS_BACKEND_MONGO_DB_USER: ""
+    secretEnv:
+      COLLABPADS_BACKEND_MONGO_DB_PASSWORD: ""
+    existingSecret:
+      name: ""          # reuse this Secret if set; skips creation
+      passwordKey: COLLABPADS_BACKEND_MONGO_DB_PASSWORD
+  wire:
+    enabled: true
+    name: wire
+    serviceAnnotations: {}
+    replicas: 1
+    port: 3333
+    targetPort: 3333
+    configEnv:
+      WIRE_WIKI_BASE_PATH: "http://wiki-web"
+      WIRE_LOG_LEVEL: ""
+    extraEnv:
+      - name: WIRE_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: internal-wiki-secrets
+            key: INTERNAL_WIRE_API_KEY
+      - name: WIRE_TOKEN_SALT
+        valueFrom:
+          secretKeyRef:
+            name: internal-wiki-secrets
+            key: INTERNAL_WIKI_TOKEN_AUTH_SALT
+    extraVolumes: {} # merged with global.extraVolumes
+    extraVolumeMounts: {} # merged with global.extraVolumeMounts
+    livenessProbe: {}
+    readinessProbe: {}
+    resources: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+
+statefulBackendServices:
+  collabpadsDatabase:
+    enabled: true
+    name: collabpads-database
+    serviceAnnotations: {}
+    image: mongo:8.2
+    port: 27017
+    targetPort: 27017
+    extraVolumes: {} # merged with global.extraVolumes
+    extraVolumeMounts: {} # merged with global.extraVolumeMounts
+    podSecurityContext: {}
+    volumes:
+      - path: /data/db
+        claim: collabpads-pvc
+        annotations: {}
+        storageClassName: ""           
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: "2Gi"
+  search:
+    enabled: false
+    name: search
+    serviceAnnotations: {}
+    image: bluespice/search:5.2
+    port: 9200
+    targetPort: 9200    
+    extraVolumes: {} # merged with global.extraVolumes
+    extraVolumeMounts: {} # merged with global.extraVolumeMounts
+    podSecurityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+    volumes:
+      - path: /usr/share/opensearch/data
+        claim: search-pvc
+        annotations: {}
+        storageClassName: ""           
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: ""
+  database:
+    enabled: true
+    name: database
+    serviceAnnotations: {}
+    image: mariadb:10.5
+    port: 3306
+    targetPort: 3306
+    extraVolumes: {} # merged with global.extraVolumes
+    extraVolumeMounts: {} # merged with global.extraVolumeMounts
+    podSecurityContext: {}
+    env:
+      - name: MARIADB_DATABASE
+        value: bluespice
+      - name: MARIADB_USER
+        value: bluespice
+    secrets:
+      MARIADB_ROOT_PASSWORD: ""
+      MARIADB_PASSWORD: ""    
+    volumes:
+      - path: /var/lib/mysql
+        claim: database-data-pvc
+        annotations: {}
+        storageClassName: ""           
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+      - path: /var/log/mysql
+        claim: database-logs-pvc
+        annotations: {}
+        storageClassName: ""           
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: "1Gi"
+
+# List or map of extra Kubernetes resources to deploy alongside the chart. Supports Helm templating via tpl
+extraDeploy:

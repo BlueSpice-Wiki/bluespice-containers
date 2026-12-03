@@ -1,0 +1,28 @@
+{{- range $key, $value := .Values.statefulBackendServices }}
+{{- if $value.enabled }}
+{{- range $index, $volume := $value.volumes }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $volume.claim }}
+  namespace: {{ default "default" $.Release.Namespace }}
+  {{- with $volume.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if $volume.storageClassName }}
+  storageClassName: {{ $volume.storageClassName }}
+  {{- end }}
+  accessModes:
+    {{- range $mode := $volume.accessModes }}
+      - {{ $mode }}
+    {{- end }}
+  resources:
+    requests:
+      storage: {{ $volume.resources.requests.storage }}
+
+---
+{{- end }}
+{{- end }}
+{{- end }}
