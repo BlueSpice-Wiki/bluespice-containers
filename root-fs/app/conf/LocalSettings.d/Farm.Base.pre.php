@@ -10,6 +10,11 @@ $GLOBALS['wgWikiFarmConfig_dbPrefix'] = trim( getenv( 'WIKI_FARM_DB_PREFIX' ) );
 // Settings of the codebase are included by the Standard Bootstrapper of the container
 $GLOBALS['wgWikiFarmConfig_LocalSettingsAppendPath'] = '/app/conf/StandardBootstrapper.php';
 $GLOBALS['wgWikiFarmConfig_useSharedDB'] = getenv( 'WIKI_FARM_USE_SHARED_DB' ) ? true : false;
+if ( $GLOBALS['wgDBtype'] === 'postgres' ) {
+	// When using postgres, force usage of shared DB
+	$GLOBALS['wgWikiFarmConfig_useSharedDB'] = true;
+	$GLOBALS['wgSharedSchema'] = $GLOBALS['wgDBmwschema'];
+}
 $GLOBALS['wgWikiFarmConfig_basePath'] = trim( getenv( 'WIKI_BASE_PATH' ) );
 $GLOBALS['wgWikiFarmConfig_initialAdminUser'] = trim( getenv( 'WIKI_INITIAL_ADMIN_USER' ) ?: 'Admin' );
 // Maximum number of instances, defined at build time of the image. Empty or `0` means unlimited

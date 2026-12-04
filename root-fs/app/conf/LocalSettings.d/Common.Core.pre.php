@@ -18,9 +18,11 @@ $GLOBALS['wgDBname'] = trim( getenv( 'DB_NAME' ) );
 $GLOBALS['wgDBuser'] = trim( getenv( 'DB_USER' ) );
 $GLOBALS['wgDBpassword'] = trim(  getenv( 'DB_PASS' ) );
 $GLOBALS['wgDBprefix'] = trim(  getenv( 'DB_PREFIX' ) );
+$GLOBALS['wgDBssl'] = getenv( 'DB_SSL' ) ? true : false;
 if ( $GLOBALS['wgDBtype'] === 'postgres' ) {
 	// Keep in sync with `--dbschema` of `run-installation.d/020-install-database`
 	$GLOBALS['wgDBmwschema'] = trim( getenv( 'DB_SCHEMA' ) ) ?: 'mediawiki';
+	$GLOBALS['wgDBport'] = trim( getenv( 'DB_PORT' ) ) ?: '5432';
 }
 $GLOBALS['wgDBTableOptions'] = "ENGINE=InnoDB, DEFAULT CHARSET=binary";
 $GLOBALS['wgMessageCacheType'] = CACHE_ACCEL;

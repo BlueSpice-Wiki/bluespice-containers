@@ -121,6 +121,8 @@ $wgSomething = 'value';                     // Silently ignored!
 | `DB_SCHEMA`                  | `mediawiki`    | Schema of the MediaWiki tables (`postgres` only)     | Yes      |
 | `DB_TYPE`                    | `mysql`        | Database type: `mysql` or `postgres`                 | Yes      |
 | `DB_USER`                    | `bluespice`    | Database user                                        | Yes      |
+| `DB_PORT`                    | `5432`         | Database port (`postgres` )                          | Yes      |
+| `DB_SSL`                     | `false`        | Use SSL on database connection                       | Yes      |
 | `DEV_WIKI_DEBUG`             | `null`         | Enable debug mode                                    | Yes      |
 | `DEV_WIKI_DEBUG_LOGCHANNELS` | `null`         | Debug log channels, comma separated                  | Yes      |
 | `DIAGRAM_HOST`               | `$WIKI_HOST`   | Hostname of a `bluespice/diagram` compatible service | Yes      |
