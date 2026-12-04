@@ -14,31 +14,31 @@ if( FARMER_IS_ROOT_WIKI_CALL === false ) {
 		// Overwrite S3 bucket top subdirectory to use Sub-WikiID (see above)
 		$GLOBALS['wgAWSBucketTopSubdirectory'] = $GLOBALS['wgScriptPath'];
 	}
+}
 
-	// Setup process runner/wikicron to use Redis, if configured
-	// Has to be done in post-init due to farm consts
-	if ( $cacheUsed === 'redis' || $cacheUsed === 'valkey' ) {
-		$GLOBALS['mwsgProcessManagerQueueConfig']['farm-redis'] = [
-			'class' => \BlueSpice\WikiFarm\ProcessQueue\FarmRedisProcessQueue::class,
-			'args' => [ [
-				'redisConfig' => [],
-				'redisServer' => $GLOBALS['wgObjectCaches']['redis']['servers'][0],
-				'isRoot' => FARMER_IS_ROOT_WIKI_CALL,
-				'forInstance' => FARMER_CALLED_INSTANCE
-			] ]
-		];
-		$GLOBALS['mwsgProcessManagerQueue'] = 'farm-redis';
+// Setup process runner/wikicron to use Redis, if configured
+// Has to be done in post-init due to farm consts
+if ( $cacheUsed === 'redis' || $cacheUsed === 'valkey' ) {
+	$GLOBALS['mwsgProcessManagerQueueConfig']['farm-redis'] = [
+		'class' => \BlueSpice\WikiFarm\ProcessQueue\FarmRedisProcessQueue::class,
+		'args' => [ [
+			'redisConfig' => [],
+			'redisServer' => $GLOBALS['wgObjectCaches']['redis']['servers'][0],
+			'isRoot' => FARMER_IS_ROOT_WIKI_CALL,
+			'forInstance' => FARMER_CALLED_INSTANCE
+		] ]
+	];
+	$GLOBALS['mwsgProcessManagerQueue'] = 'farm-redis';
 
-		$GLOBALS['mwsgWikiCronStore'] = [
-			'class' => \BlueSpice\WikiFarm\ProcessQueue\WikiCronRedisStore::class,
-			'args' => [ [
-				'redisConfig' => [],
-				'redisServer' => $GLOBALS['wgObjectCaches']['redis']['servers'][0],
-				'isRoot' => FARMER_IS_ROOT_WIKI_CALL,
-				'forInstance' => FARMER_CALLED_INSTANCE
-			] ]
-		];
-	}
+	$GLOBALS['mwsgWikiCronStore'] = [
+		'class' => \BlueSpice\WikiFarm\ProcessQueue\WikiCronRedisStore::class,
+		'args' => [ [
+			'redisConfig' => [],
+			'redisServer' => $GLOBALS['wgObjectCaches']['redis']['servers'][0],
+			'isRoot' => FARMER_IS_ROOT_WIKI_CALL,
+			'forInstance' => FARMER_CALLED_INSTANCE
+		] ]
+	];
 }
 
 // Setup file storage of uploadfiles _and_ farm instance vaults/archives to use S3, if configured
