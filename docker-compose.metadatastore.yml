@@ -14,6 +14,10 @@ services:
     environment:
       METADATASTORE_PASS: ${METADATASTORE_PASS}
 
+  wiki-updater:
+    environment:
+      METADATASTORE_PASS: ${METADATASTORE_PASS}
+
   wiki-web:
     environment:
       METADATASTORE_PASS: ${METADATASTORE_PASS}
