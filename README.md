@@ -135,6 +135,8 @@ The state of the updates (version of the last update, one-off scripts that alrea
 | `DB_NAME`                    | `bluespice`    | Database name                                        | Yes      |
 | `DB_PASS`                    | `null`         | Database password                                    | No       |
 | `DB_PREFIX`                  | `''`           | Database prefix **)                                  | Yes      |
+| `DB_PRIMARY_HOST`            | `null`         | Primary database host; Overrides `DB_HOST`           | Yes      |
+| `DB_REPLICA_HOSTS`           | `null`         | Replica database hosts; Comma separated list         | Yes      |
 | `DB_ROOT_PASS`               | ``             | Database root password **)                           | Yes      |
 | `DB_ROOT_USER`               | `root`         | Database root user                                   | Yes      |
 | `DB_SCHEMA`                  | `mediawiki`    | Schema of the MediaWiki tables (`postgres` only)     | Yes      |

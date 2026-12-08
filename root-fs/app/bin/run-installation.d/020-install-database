@@ -13,7 +13,7 @@ fi
 
 echo "Installing database with values:"
 echo "dbtype: $dbtype"
-echo "dbserver: $DB_HOST"
+echo "dbserver: ${DB_PRIMARY_HOST:-$DB_HOST}"
 echo "dbname: $DB_NAME"
 echo "dbuser: $DB_USER"
 echo "dbpass: ${DB_PASS:0:1}********${DB_PASS: -1}"
@@ -35,7 +35,7 @@ fi
 php $appDir/maintenance/install.php \
 	--dbtype=$dbtype \
 	"${dbTypeArgs[@]}" \
-	--dbserver=$DB_HOST \
+	--dbserver=${DB_PRIMARY_HOST:-$DB_HOST} \
 	--dbname=$DB_NAME \
 	--installdbuser=$installdbuser \
 	--installdbpass=$installdbpass \
