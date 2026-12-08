@@ -11,25 +11,7 @@ fi
 ##add Variables to Scripts
 substitutePlaceholders /app/bin/config/runJobs_conf.yaml
 
-WIKI_LOG_LEVEL="${WIKI_LOG_LEVEL:-error}"
-
-case "${WIKI_LOG_LEVEL}" in
-  debug)
-    export WIKI_ERROR_REPORTING="E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED"
-    ;;
-  warn)
-    export WIKI_ERROR_REPORTING="E_ALL & ~E_NOTICE & ~E_USER_NOTICE & ~E_PARSE & ~E_DEPRECATED & ~E_USER_DEPRECATED"
-    ;;
-  error)
-    export WIKI_ERROR_REPORTING="E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR"
-    ;;
-  *)
-    export WIKI_ERROR_REPORTING="E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR"
-    export WIKI_LOG_LEVEL="error"
-    ;;
-esac
-
-substitutePlaceholders /app/conf/90-bluespice-overrides.ini
+source /app/bin/init-php-error-reporting
 
 echo ""
 echo "#############################################"
@@ -39,12 +21,8 @@ if [[ ($1 == "--runAll") ]]; then
 fi
 
 echo "" > /tmp/healthcheck
+# Updates are run by `start-updater`, which must have finished before
 if [[ ($1 == "--runJobs" ) || ( "$1" == "--runAll" ) ]]; then
-	echo "Starting update"
-	date > /data/maintenance
-	run-updates
-	rm /data/maintenance
-
 	echo "Starting runJobs"
 	echo "parallel-runJobsService" >> /tmp/healthcheck
 	/app/bin/parallel-runJobsService > /proc/1/fd/1 2>&1 &

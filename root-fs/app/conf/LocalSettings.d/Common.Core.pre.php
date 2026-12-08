@@ -89,9 +89,9 @@ if ( getenv( 'DEV_WIKI_DEBUG_LOGCHANNELS' ) ) {
 
 // Taken from `extensions/BlueSpiceWikiFarm/src/Dispatcher.php`
 // Not all of this may be required
-$GLOBALS['wgUploadDirectory'] = "/data/bluespice/images";
+$GLOBALS['wgUploadDirectory'] = bsDataDir( 'images' );
 $GLOBALS['wgReadOnlyFile'] = "{$GLOBALS['wgUploadDirectory']}/lock_yBgMBwiR";
 $GLOBALS['wgFileCacheDirectory'] = "{$GLOBALS['wgUploadDirectory']}/cache";
 $GLOBALS['wgDeletedDirectory'] = "{$GLOBALS['wgUploadDirectory']}/deleted";
-$GLOBALS['wgCacheDirectory'] = "/data/bluespice/cache";
-define( 'BSROOTDIR', '/data/bluespice/extensions/BlueSpiceFoundation' );
+$GLOBALS['wgCacheDirectory'] = bsDataDir( 'cache' );
+define( 'BSROOTDIR', bsDataDir( 'extensions/BlueSpiceFoundation' ) );

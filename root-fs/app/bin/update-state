@@ -1,0 +1,7 @@
+#!/bin/bash
+# State of the update routine, stored in the database (see `/app/maintenance/UpdateState.php`)
+#   update-state get <key>          Prints the value, or nothing if it is not set
+#   update-state set <key> <value>
+# Always runs for the root wiki (no `--sfr`), the state applies to the whole farm.
+
+/usr/bin/php /app/bluespice/w/maintenance/run.php /app/maintenance/UpdateState.php "$@"

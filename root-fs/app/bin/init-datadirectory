@@ -1,57 +1,34 @@
 #!/bin/bash
-set -o errexit
-set -o nounset
-set -o pipefail
+# Creates the directories within `WIKI_DATA_DIR` and `SAML_DATA_DIR`, if missing. Called by `entrypoint`.
+#
+# With a persistent volume (e.g. Docker Compose, `DATADIR`), they are usually created by the `prepare` phase of
+# `bluespice/helper` already. With an ephemeral directory (e.g. Kubernetes `emptyDir` and S3 storage), they are
+# created here on every container start.
+# Not fatal: If a directory can not be created (e.g. read-only filesystem), the respective features may fail later.
 
-echo ""
-echo "#############################################"
-echo "Init data directory"
+wikiDataDir=${WIKI_DATA_DIR:-/data/bluespice}
+samlDataDir=${SAML_DATA_DIR:-/data/simplesamlphp}
 
 directories=(
-  /data/bluespice/cache
-  /data/bluespice/extensions/BlueSpiceFoundation/data
-  /data/bluespice/images
-  /data/bluespice/logs/postupdate
-  /data/bluespice/logs/preupdate
-  /data/bluespice/logs
-  /data/simplesamlphp/cache
-  /data/simplesamlphp/certs
-  /data/simplesamlphp/data
-  /data/simplesamlphp/logs
+	"$wikiDataDir/cache"
+	"$wikiDataDir/extensions/BlueSpiceFoundation/data"
+	"$wikiDataDir/images"
+	"$wikiDataDir/logs"
+	"$samlDataDir/cache"
+	"$samlDataDir/data"
+	"$samlDataDir/logs"
 )
 
-if [ "${INTERNAL_ENABLE_FARM}" == "true" ]; then
-	directories=(
-  /data/bluespice/cache
-  /data/bluespice/extensions/BlueSpiceFoundation/data
-  /data/bluespice/images
-  /data/bluespice/farm-instances
-  /data/bluespice/farm-archives
-  /data/bluespice/logs/postupdate
-  /data/bluespice/logs/preupdate
-  /data/bluespice/logs
-  /data/simplesamlphp/cache
-  /data/simplesamlphp/certs
-  /data/simplesamlphp/data
-  /data/simplesamlphp/logs
-  )
+if [ "${INTERNAL_ENABLE_FARM:-}" == "true" ]; then
+	directories+=(
+		"$wikiDataDir/farm-instances"
+		"$wikiDataDir/farm-archives"
+		"$wikiDataDir/farm-export-import"
+	)
 fi
 
 for directory in "${directories[@]}"; do
-  if [ ! -d "$directory" ]; then
-    mkdir -p "$directory"
-  fi
+	if [ ! -d "$directory" ] && ! mkdir -p "$directory" 2>/dev/null; then
+		echo "⚠️  WARNING: Could not create directory $directory" >&2
+	fi
 done
-
-declare -A files
-files[/data/bluespice/pre-init-settings.php]="<?php"
-files[/data/bluespice/post-init-settings.php]="<?php"
-files[/data/bluespice/logs/postupdate/README.md]="Do not delete files from this directory!"
-files[/data/bluespice/logs/preupdate/README.md]="Do not delete files from this directory!"
-
-for file in "${!files[@]}"; do
-  if [ ! -f "$file" ]; then
-    echo -e "${files[$file]}" > "$file"
-  fi
-done
-echo "Done"

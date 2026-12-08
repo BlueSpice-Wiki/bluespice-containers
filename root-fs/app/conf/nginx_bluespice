@@ -172,7 +172,8 @@ server {
 	}
 
 	location ^~ ###WIKI_BASE_PATH|/###robots.txt {
-		alias /data/bluespice/robots.txt;
+		# `WIKI_ROBOTS_TXT_FILE`, or the default of the image, see `start-web`
+		alias ###WIKI_ROBOTS_TXT_FILE###;
 	}
 
 	location ^~ ###WIKI_BASE_PATH|/###_sp {

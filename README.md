@@ -100,6 +100,25 @@ $GLOBALS['wgHooks']['SomeHook'][] = ...;    // Works
 $wgSomething = 'value';                     // Silently ignored!
 ```
 
+## Container roles
+
+The role of a container is selected by its command. All roles use the same image.
+
+| Command                  | Runs       | Description |
+|--------------------------|------------|-------------|
+| `start-installer`        | once       | Installs the wiki, if the database does not exist yet (including the updates). Exits afterwards |
+| `start-updater`          | once       | Runs the updates (database schema, `preupdate.d`/`postupdate.d` scripts), if the version of the image changed. Exits afterwards |
+| `start-web`              | permanent  | Serves the wiki (`nginx` + `php-fpm`) on port `9090` |
+| `start-task --runAll`    | permanent  | Runs the job runner and the process runner (`--runJobs`, `--runProcessRunner` for only one of them) |
+
+`start-installer` and `start-updater` must have finished before `start-web` and `start-task` are started, e.g. by
+`depends_on` with `condition: service_completed_successfully` (Docker Compose), or as Job / init container
+(Kubernetes). Since 6.0, `start-task` does not run the updates anymore.
+
+The state of the updates (version of the last update, one-off scripts that already ran) is stored in the database
+(table `updatelog`, see `update-state`), so it does not depend on `/data`. The state of older versions
+(`logs/baseversion`, `logs/preupdate/*.log`, `logs/postupdate/*.log`) is migrated on the first run.
+
 ## ENV vars
 
 | Variable                     | Default Value  | Description                                          | Optional |
@@ -156,7 +175,11 @@ $wgSomething = 'value';                     // Silently ignored!
 | `PDF_HOST`                   | `pdf`          | Hostname of a `bluespice/pdf` compatible service     | Yes      |
 | `PDF_PORT`                   | `8080`         | Port of a `bluespice/pdf` compatible service         | Yes      |
 | `PDF_PROTOCOL`               | `http`         | Protocol of a `bluespice/pdf` compatible service     | Yes      |
+| `SAML_CERTIFICATE_FILE`      | `/data/simplesamlphp/certs/saml.crt` | Certificate of the SAML Service Provider (e.g. mounted from a secret) | Yes |
+| `SAML_DATA_DIR`              | `/data/simplesamlphp` | Writable directory for cache and data of SimpleSAMLphp. Does not need to be persistent | Yes |
+| `SAML_IDP_METADATA_FILE`     | `/data/simplesamlphp/saml_idp_metadata.xml` | Metadata of the SAML Identity Provider (e.g. mounted from a config) | Yes |
 | `SAML_LOG_LEVEL`             | `$WIKI_LOG_LEVEL` | Log level for SAML operations.                    | Yes      |
+| `SAML_PRIVATE_KEY_FILE`      | `/data/simplesamlphp/certs/saml.pem` | Private key of the SAML Service Provider (e.g. mounted from a secret) | Yes |
 | `SAML_SESSION_API_ALLOWED`   | `''`           | Additional allowed CIDR range for SAML session API endpoint beside `127.0.0.1/32` | Yes      |
 | `SEARCH_HOST`                | `search`       | Hostname of a `bluespice/search` compatible service  | Yes      |
 | `SEARCH_PASS`                | ``             | Password of a `bluespice/search` compatible service  | Yes      |
@@ -172,21 +195,27 @@ $wgSomething = 'value';                     // Silently ignored!
 | `WIKI_BASE_PATH`             | `''`           | Base path for the wiki. Must be aligned with proxy   | Yes      |
 | `WIKI_ARTICE_PATH`           | `wiki`         | Definition of $wgArticlePath for pretty URLs ***)    | Yes      |
 | `FARM_DEFAULT_INSTANCE`      | `''`           | Farm instance to redirect to by default ***)         | Yes      |
+| `WIKI_DATA_DIR`              | `/data/bluespice` | Base directory of the application data, see "Directories and Volumes" | Yes |
 | `WIKI_EMERGENCYCONTACT`      | `''`           | Emergency contact email                              | No       |
 | `WIKI_FARM_DB_PREFIX`        | `sfr_`         | Database name prefix for wiki farm instances **)     | Yes      |
 | `WIKI_FARM_USE_SHARED_DB`    | `null`         | Store wiki farm instances in `DB_NAME` **)           | Yes      |
 | `WIKI_HOST`                  | `localhost`    | Host for the wiki                                    | Yes      |
-| `WIKI_INITIAL_ADMIN_PASS`    | `null`         | Initial admin password. Uses random, if not set      | Yes      |
+| `WIKI_INITIAL_ADMIN_PASS`    | `null`         | Initial admin password. Uses random, if not set. Must be set, if `WIKI_INITIAL_ADMIN_PASS_FILE` is not writable | Yes      |
+| `WIKI_INITIAL_ADMIN_PASS_FILE` | `/data/initialAdminPassword` | The installer writes the password of the initial admin into this file | Yes |
 | `WIKI_INITIAL_ADMIN_USER`    | `Admin`        | Admin user name use during initial installation      | Yes      |
-| `WIKI_JWT_PRIVATE_KEY_FILE`  | `/data/bluespice/jwt_private.key` | Path to the RSA private key for signing JWTs (e.g. Extension:WOPI) | Yes |
+| `WIKI_JWT_PRIVATE_KEY_FILE`  | `$WIKI_DATA_DIR/jwt_private.key` | Path to the RSA private key for signing JWTs (e.g. Extension:WOPI) | Yes |
 | `WIKI_LANG`                  | `en`           | Language code for the wiki                           | Yes      |
 | `WIKI_LOG_LEVEL`             | `error`        | Set php and Nginx log level (error/warn/debug)       | Yes      |
 | `WIKI_NAME`                  | `BlueSpice`    | Name of the wiki                                         | Yes      |
-| `WIKI_OAUTH2_PRIVATE_KEY_FILE` | `null`       | Path to OAuth2 private key file                          | Yes      |
-| `WIKI_OAUTH2_PUBLIC_KEY_FILE`  | `null`       | Path to OAuth2 public key file                           | Yes      |
+| `WIKI_OAUTH2_PRIVATE_KEY_FILE` | `$WIKI_DATA_DIR/oauth_private.key` | Path to OAuth2 private key file (e.g. mounted from a secret) | Yes      |
+| `WIKI_OAUTH2_PUBLIC_KEY_FILE`  | `$WIKI_DATA_DIR/oauth_public.key` | Path to OAuth2 public key file (e.g. mounted from a secret) | Yes      |
 | `WIKI_PASSWORDSENDER`        | `no-reply@$WIKI_HOST` | Password sender email                         | Yes      |
 | `WIKI_PORT`                  | `443`          | Port for the wiki                                    | Yes      |
+| `WIKI_POST_INIT_SETTINGS_FILE` | `$WIKI_DATA_DIR/post-init-settings.php` | Custom settings, included after the settings of the codebase. Optional | Yes |
+| `WIKI_PRE_INIT_SETTINGS_FILE`  | `$WIKI_DATA_DIR/pre-init-settings.php` | Custom settings, included before the settings of the codebase. Optional | Yes |
+| `WIKI_PROFILER_DIR`          | `$WIKI_DATA_DIR/logs` | Directory for profiles of the Excimer profiler, see "Profiling". Does not need to be persistent or shared | Yes |
 | `WIKI_PROTOCOL`              | `https`        | Protocol for the wiki                                | Yes      |
+| `WIKI_ROBOTS_TXT_FILE`       | `$WIKI_DATA_DIR/robots.txt` | Custom `robots.txt`. If it does not exist, the default of the image is used: allows content pages, but not history, diffs, edit, special pages and service endpoints; blocks site copiers; `Crawl-delay: 5`. See `/app/conf/robots.txt` | Yes |
 | `WIKI_PROXY`                 | `null`         | IP address(es) of proxy server. Will fall back to `proxy` service of `bluespice-deploy` | Yes      |
 | `WIKI_SERVICE_TOKEN_AUTH_ALLOWED` | `null`    | CIDR range allowed to use service token authentication   | Yes      |
 | `WIKI_STATUSCHECK_ALLOWED`   | `null`         | IP or CIDR range for status check REST endpoint      | Yes      |
@@ -205,7 +234,7 @@ $wgSomething = 'value';                     // Silently ignored!
 
 ## Directories and Volumes
 
-The main directory for application data is `/data/`. The setup routine will create the following directories:
+The main directory for application data is `/data/`. The application data of the wiki is in `WIKI_DATA_DIR` (default `/data/bluespice`), the one of SimpleSAMLphp in `SAML_DATA_DIR` (default `/data/simplesamlphp`). With Docker Compose, the directories and the keys are created by the `prepare` phase of `bluespice/helper`. Missing directories are created on every container start (`init-datadirectory`):
 
 ```
 .
@@ -215,16 +244,15 @@ The main directory for application data is `/data/`. The setup routine will crea
 │   ├── farm-archive             -> Contains data of "deleted" FARM instances
 │   ├── farm-instances           -> Contains data of FARM instances
 │   ├── images
-│   ├── logs
-│   │   ├── postupdate
-│   │   └── baseversion          -> Stores the application version at the last container start. Used to determine if update scripts need to run.
+│   ├── logs                     -> Logs of the updates and profiles. The state of the updates is stored in the database
 │   │
 │   ├── jwt_private.key          -> Automatically created during installation. Used to sign JWTs (e.g. Extension:WOPI)
 │   ├── oauth_private.key        -> Automatically created during installation. Used by Extension:OAuth
 │   ├── oauth_public.key         -> Automatically created during installation. Used by Extension:OAuth
 │   │
 │   ├── post-init-settings.php   -> Automatically created during installation. May contain additional settings.
-│   └── pre-init-settings.php    -> Automatically created during installation. May contain additional settings.
+│   ├── pre-init-settings.php    -> Automatically created during installation. May contain additional settings.
+│   └── robots.txt               -> Optional. Otherwise the default of the image is used
 │
 ├── simplesamlphp
 │   ├── cache
@@ -239,8 +267,31 @@ The main directory for application data is `/data/`. The setup routine will crea
 └── .wikienv                     -> Automatically created during installation. Contains various keys.
 ```
 
+### Running without a shared `/data` volume (e.g. Kubernetes)
+
+With S3 storage (`FILESTORE_HOST`), `WIKI_DATA_DIR` and `SAML_DATA_DIR` only hold caches and temporary files. They
+can be non-shared, ephemeral directories, e.g. `WIKI_DATA_DIR=/tmp/bluespice` and `SAML_DATA_DIR=/tmp/simplesamlphp`
+on an `emptyDir` volume. The persistent files are provided individually instead:
+
+| File | Variable | Provide as |
+|------|----------|------------|
+| OAuth2 keys | `WIKI_OAUTH2_PRIVATE_KEY_FILE`, `WIKI_OAUTH2_PUBLIC_KEY_FILE` | Secret |
+| JWT key | `WIKI_JWT_PRIVATE_KEY_FILE` | Secret |
+| SAML key and certificate | `SAML_PRIVATE_KEY_FILE`, `SAML_CERTIFICATE_FILE` | Secret |
+| SAML IdP metadata | `SAML_IDP_METADATA_FILE` | Config |
+| Custom settings | `WIKI_PRE_INIT_SETTINGS_FILE`, `WIKI_POST_INIT_SETTINGS_FILE` | Config (Secret, if they contain credentials) |
+| `robots.txt` | `WIKI_ROBOTS_TXT_FILE` | Config |
+| Profiles | `WIKI_PROFILER_DIR` | Not needed, e.g. `/tmp/profiles`, see "Profiling" |
+| Initial admin password | `WIKI_INITIAL_ADMIN_PASS` | Secret (installer only) |
+
+Notes:
+- Mount secrets and configs as directories, not with `subPath`, so updates of them reach the container. Keys and
+  settings are read on every request and apply without a restart. `robots.txt` is selected on container start,
+  ENV variables (e.g. from `/run/secrets`) apply only after a restart.
+- The container runs as user `1002` with group `0`. Files must be readable by it, e.g. `defaultMode: 0440`.
+
 ## Custom content import
-If the directory `/data/bluespice/content-install` exists during installation, the content found in there will be imported into the wiki (`/app/bin/import-contents`, called by `run-installation.d/055-import-contents`). In a farm, it can also create wikis (farm instances) and import content into them.
+If the directory `$WIKI_DATA_DIR/content-install` (default `/data/bluespice/content-install`) exists during installation, the content found in there will be imported into the wiki (`/app/bin/import-contents`, called by `run-installation.d/055-import-contents`). In a farm, it can also create wikis (farm instances) and import content into them.
 
 The same layout applies to the main wiki (top level) and to each wiki in `wikis/<path>/`:
 
@@ -301,7 +352,14 @@ The image contains the Excimer profiler, which can be used in production scenari
 - the POST body of the request
 - a cookie
 
-Results will be stored in `/data/bluespice/logs`. JSON files can be viewed with the [Speedscope](https://www.speedscope.app/) viewer. LOG files can be processed with https://github.com/brendangregg/FlameGraph
+Results will be stored in `WIKI_PROFILER_DIR` (default `$WIKI_DATA_DIR/logs`). The response header `X-BlueSpice-Profile` tells the container (hostname) and the file, as it is written after the response was sent. With multiple containers or without a volume, set e.g. `WIKI_PROFILER_DIR=/tmp/profiles` and copy the file from the container named in the header:
+
+```bash
+kubectl cp <pod>:/tmp/profiles/<file> .
+docker cp <container>:/tmp/profiles/<file> .
+```
+
+Profiles in `/tmp` are lost when the container is recreated. JSON files can be viewed with the [Speedscope](https://www.speedscope.app/) viewer. LOG files can be processed with https://github.com/brendangregg/FlameGraph
 
 See https://www.mediawiki.org/wiki/Excimer and https://techblog.wikimedia.org/2021/03/03/profiling-php-in-production-at-scale for details.
 

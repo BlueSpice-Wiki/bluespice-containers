@@ -2,6 +2,6 @@
 
 # A failed import must not fail the installation: The wiki itself is installed at this point, and a failed
 # installation would leave the farm in maintenance mode without the password of the initial admin.
-if ! import-contents /data/bluespice/content-install; then
+if ! import-contents "${WIKI_DATA_DIR:-/data/bluespice}/content-install"; then
 	echo "⚠️ The content import had errors, see above. The installation continues."
 fi

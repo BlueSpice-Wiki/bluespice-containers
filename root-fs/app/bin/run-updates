@@ -6,9 +6,20 @@ set -o pipefail
 timestamp=$(date +%Y%m%d%H%M%S)
 appDir=/app/bluespice/w
 
-baseVersion=""
-if [ -f /data/bluespice/logs/baseversion ]; then
-	baseVersion=$(cat /data/bluespice/logs/baseversion)
+# Logs are written to the container log, and additionally into `$logDir`, if it is writable (e.g. Docker Compose)
+logDir="${WIKI_DATA_DIR:-/data/bluespice}/logs"
+logFile=/dev/null
+if [ -d "$logDir" ] && [ -w "$logDir" ]; then
+	logFile="$logDir/update-$timestamp.log"
+fi
+
+# The version of the last successful update is stored in the database, see `update-state`
+baseVersion=$(update-state get baseversion)
+# Migration: Before, it was stored in a file
+if [ -z "$baseVersion" ] && [ -f "$logDir/baseversion" ]; then
+	baseVersion=$(cat "$logDir/baseversion")
+	echo "Migrating the update state from $logDir/baseversion to the database"
+	update-state set baseversion "$baseVersion"
 fi
 version=$(cat $appDir/BLUESPICE-VERSION)
 
@@ -33,16 +44,17 @@ done
 run-maintenance update \
 	--quick \
 	--doshared \
-	| tee -a /data/bluespice/logs/update-$timestamp.log
+	| tee -a "$logFile"
 
 if [ "${INTERNAL_ENABLE_FARM}" == "true" ]; then
 	run-maintenance BlueSpiceWikiFarm:RunForAll \
 		--script='maintenance/update.php' \
 		--args='--quick --doshared' \
-		| tee -a /data/bluespice/logs/update-$timestamp.log
+		| tee -a "$logFile"
 fi
 
-# Only after all updates succeeded, otherwise the next start would skip the failed ones
-echo $version > /data/bluespice/logs/baseversion
-
 run-logged-update-scripts postupdate
+
+# Only after all updates and `postupdate.d` scripts succeeded, otherwise the next start would skip the failed ones.
+# On the next start, the scripts that already ran are skipped (see `run-logged-update-scripts`)
+update-state set baseversion "$version"

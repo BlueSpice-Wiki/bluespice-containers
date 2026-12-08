@@ -18,6 +18,7 @@ fi
 
 init-envs || exit 1
 source /app/.env
+init-datadirectory
 
 # `BLUESPICE-EDITION` is only the default edition of the codebase, the actual one is `INTERNAL_EDITION`
 blueSpiceVersion=$(cat /app/bluespice/w/BLUESPICE-VERSION)

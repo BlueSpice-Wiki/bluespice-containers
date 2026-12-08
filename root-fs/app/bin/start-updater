@@ -1,0 +1,20 @@
+#!/bin/bash
+# Runs the updates (database schema, `preupdate.d`/`postupdate.d` scripts) and exits.
+# Must have finished before `start-web` and `start-task` are started, e.g. as Docker Compose service that they
+# depend on (`condition: service_completed_successfully`), or as Kubernetes Job / init container.
+# Skips the updates, if the database already has the version of the image (see `update-state`).
+
+source /app/bin/init-php-error-reporting
+
+echo ""
+echo "#############################################"
+echo "⬆️  Starting update"
+
+date > /data/maintenance
+run-updates
+exitCode=$?
+rm /data/maintenance
+if [ $exitCode -ne 0 ]; then
+	echo "Updates failed"
+	exit 1
+fi

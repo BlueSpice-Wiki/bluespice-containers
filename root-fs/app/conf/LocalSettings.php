@@ -41,7 +41,10 @@ if ( !defined( 'MEDIAWIKI' ) ) {
 		}
 	}
 
-	require_once trim( getenv( 'WIKI_PRE_INIT_SETTINGS_FILE' ) );
+	// Optional, e.g. mounted from a config (Kubernetes: ConfigMap). May not exist, e.g. without `/data` volume
+	if ( is_file( trim( getenv( 'WIKI_PRE_INIT_SETTINGS_FILE' ) ?: '' ) ) ) {
+		require_once trim( getenv( 'WIKI_PRE_INIT_SETTINGS_FILE' ) );
+	}
 
 	if ( !$isFarm ) {
 		// Must be included after `WIKI_PRE_INIT_SETTINGS_FILE`
@@ -63,5 +66,8 @@ if ( !defined( 'MEDIAWIKI' ) ) {
 		}
 	}
 
-	require_once trim( getenv( 'WIKI_POST_INIT_SETTINGS_FILE' ) );
+	// Optional, e.g. mounted from a config (Kubernetes: ConfigMap). May not exist, e.g. without `/data` volume
+	if ( is_file( trim( getenv( 'WIKI_POST_INIT_SETTINGS_FILE' ) ?: '' ) ) ) {
+		require_once trim( getenv( 'WIKI_POST_INIT_SETTINGS_FILE' ) );
+	}
 } )();

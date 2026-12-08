@@ -108,7 +108,7 @@ $GLOBALS['bsgStatisticsGrafanaDashboardBaseUrl'] = $GLOBALS['wgServer'] . ( trim
 $GLOBALS['wgWikiRAGTarget'] = [
 	'type' => 'local-directory',
 	'configuration' => [
-		'path' => '/data/bluespice/rag'
+		'path' => bsDataDir( 'rag' )
 	]
 ];
 $GLOBALS['wgWikiRAGPipeline'] = [ 'content.wikitext', 'repofile', 'meta.json', 'acl.json' ];

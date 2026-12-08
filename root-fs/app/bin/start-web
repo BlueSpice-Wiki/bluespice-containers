@@ -1,29 +1,16 @@
 #!/bin/bash
 
-WIKI_LOG_LEVEL="${WIKI_LOG_LEVEL:-error}"
-export WIKI_LOG_LEVEL
-
-case "${WIKI_LOG_LEVEL}" in
-  debug)
-    export WIKI_ERROR_REPORTING="E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED"
-    ;;
-  warn)
-    export WIKI_ERROR_REPORTING="E_ALL & ~E_NOTICE & ~E_USER_NOTICE & ~E_PARSE & ~E_DEPRECATED & ~E_USER_DEPRECATED"
-    ;;
-  error)
-    export WIKI_ERROR_REPORTING="E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR"
-    ;;
-  *)
-    export WIKI_ERROR_REPORTING="E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR"
-    export WIKI_LOG_LEVEL="error"
-    ;;
-esac
-
-substitutePlaceholders /app/conf/90-bluespice-overrides.ini
+source /app/bin/init-php-error-reporting
 if [[ -n "${FARM_DEFAULT_INSTANCE}" ]]; then
   export WIKI_RETURN_PATH="${FARM_DEFAULT_INSTANCE}"
 else
   export WIKI_RETURN_PATH="${WIKI_ARTICLE_PATH}"
+fi
+# Custom `robots.txt` (e.g. mounted from a config), otherwise the default of the image
+if [[ ! -f "${WIKI_ROBOTS_TXT_FILE:-}" ]]; then
+  export WIKI_ROBOTS_TXT_FILE=/app/conf/robots.txt
+  # The default is a template for the paths (`WIKI_BASE_PATH`, `WIKI_ARTICLE_PATH`)
+  substitutePlaceholders /app/conf/robots.txt
 fi
 substitutePlaceholders /app/conf/nginx_bluespice
 
