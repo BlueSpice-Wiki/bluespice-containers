@@ -10,7 +10,9 @@ export FILESTORE_HOST=${FILESTORE_HOST:--}
 
 # Cache service defaults
 export CACHE_HOST=${CACHE_HOST:-cache}
-export CACHE_PORT=${CACHE_PORT:-11211}
+# CACHE_PORT has no default here, as it depends on CACHE_TYPE (memcached: 11211, redis/valkey: 6379).
+# It is set in `/app/conf/LocalSettings.d/Common.Cache.pre.php`
+export CACHE_PORT=${CACHE_PORT:-}
 
 # Chat defaults
 export CHAT_HOST=${CHAT_HOST:-chat}
