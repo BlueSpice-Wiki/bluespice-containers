@@ -50,6 +50,9 @@ if ( getenv( 'CACHE_HOST' ) !== '-' ) {
 	unset( $cachePort );
 }
 $GLOBALS['wgMessageCacheType'] = CACHE_ACCEL;
+// Compression is done by nginx (`gzip` in `/etc/nginx/nginx.conf`), not by `MediaWiki\Output\OutputHandler`.
+// Uncompressed output also allows MediaWiki to send a correct `Content-Length` to nginx
+$GLOBALS['wgDisableOutputCompression'] = true;
 $GLOBALS['wgLocalisationCacheConf']['store'] = 'array';
 $GLOBALS['wgLocalisationCacheConf']['storeDirectory'] = "/tmp/cache/l10n";
 $GLOBALS['wgEnableUploads'] = true;
