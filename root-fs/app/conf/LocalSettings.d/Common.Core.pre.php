@@ -52,6 +52,9 @@ if ( $GLOBALS['wgDBtype'] === 'postgres' ) {
 }
 $GLOBALS['wgDBTableOptions'] = "ENGINE=InnoDB, DEFAULT CHARSET=binary";
 $GLOBALS['wgMessageCacheType'] = CACHE_ACCEL;
+// Compression is done by nginx (`gzip` in `/etc/nginx/nginx.conf`), not by `MediaWiki\Output\OutputHandler`.
+// Uncompressed output also allows MediaWiki to send a correct `Content-Length` to nginx
+$GLOBALS['wgDisableOutputCompression'] = true;
 $GLOBALS['wgLocalisationCacheConf']['store'] = 'files';
 $GLOBALS['wgLocalisationCacheConf']['storeDirectory'] = "/tmp/cache/l10n";
 $GLOBALS['wgEnableUploads'] = true;
