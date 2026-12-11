@@ -148,7 +148,7 @@ ARG EDITION # Intentionally left uninitialized
 RUN if [ -n "$EDITION" ]; then \
 		echo "EDITION=$EDITION" > /app/.env; \
 	fi
-RUN if [[ $(cat /app/bluespice/w/BLUESPICE-EDITION) == "cloud" ]] ; then \
+RUN if [ "$(cat /app/bluespice/w/BLUESPICE-EDITION)" = "cloud" ] ; then \
 	apk add curl; \
 	fi
 FROM bluespice-prepare AS bluespice-final
