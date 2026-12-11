@@ -14,8 +14,8 @@ echo "Running $type scripts"
 for f in "$scriptDir"/*; do
 	set -o errexit
 	scriptName=$(basename $f)
-	logFile=/data/bluespice/logs/$type/$scriptName.log
-	errorLogFile=/data/bluespice/logs/$type/$scriptName.$timestamp.error.log
+	logFile=$logDir/$scriptName.log
+	errorLogFile=$logDir/$scriptName.$timestamp.error.log
         if [ ! -f "$f" ]; then
                 continue
         fi
