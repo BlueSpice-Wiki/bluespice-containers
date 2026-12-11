@@ -46,9 +46,9 @@ x-common-dev: &common-dev
     - ${CODEDIR}:/app/bluespice/w/
   configs:
     - source: 50_xdebug_ini
-      target: /etc/php84/conf.d/50-xdebug.ini
+      target: /etc/php85/conf.d/50-xdebug.ini
     - source: 99_dev_overrides_ini
-      target: /etc/php84/conf.d/99-dev-overrides.ini
+      target: /etc/php85/conf.d/99-dev-overrides.ini
   extra_hosts:
     - "host.docker.internal:host-gateway"
   environment:
@@ -72,7 +72,7 @@ x-common-dev: &common-dev
       ADD https://github.com/wikimedia/mediawiki-extensions-SimpleSAMLphp.git#REL1_43 /build/ssp
       FROM ${BLUESPICE_WIKI_IMAGE} AS bluespice-dev
       USER root
-      RUN apk add curl php84-xdebug
+      RUN apk add curl php85-xdebug
       COPY --from=composer:2 /usr/bin/composer /app/bin/composer
       COPY --from=builder /build/ssp/_simplesamlphp /app/simplesamlphp
       RUN chown -R bluespice:0 /app/simplesamlphp/public && chmod -R g=u /app/simplesamlphp/public
