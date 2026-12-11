@@ -3,7 +3,9 @@
 namespace BlueSpice\Service\ParallelRunJobs\Queue;
 
 use BlueSpice\Service\ParallelRunJobs\Config;
-use mysqli;
+use BlueSpice\Service\ParallelRunJobs\Database\ManagementDatabase;
+use BlueSpice\Service\ParallelRunJobs\Database\ManagementDatabaseException;
+use BlueSpice\Service\ParallelRunJobs\Database\ManagementDatabaseFactory;
 use Psr\Log\LoggerInterface;
 
 class DatabaseQueue implements Queue {
@@ -11,10 +13,16 @@ class DatabaseQueue implements Queue {
 	/** @var array */
 	private array $pending = [];
 
+	/** @var array<string, true> Instances currently in-flight (returned but not yet resolved) */
+	private array $inFlight = [];
+
+	/** @var int Timestamp of the last instance list refresh */
+	private int $lastFetch = 0;
+
 	/**
-	 * @var mysqli|null
+	 * @var ManagementDatabase|null
 	 */
-	protected ?mysqli $managementDb = null;
+	protected ?ManagementDatabase $managementDb = null;
 
 	public function __construct(
 		protected Config $config,
@@ -24,38 +32,40 @@ class DatabaseQueue implements Queue {
 
 	public function getNext(): ?string {
 		if ( empty( $this->pending ) ) {
+			// Start a new round at most once per cooldown period, otherwise small farms
+			// would re-spawn runJobs for the same instances in a tight loop
+			if ( ( time() - $this->lastFetch ) < $this->config->getJobConfig()['cooldown'] ) {
+				return null;
+			}
 			$this->pending = $this->fetchAll();
+			$this->lastFetch = time();
+			$this->logger->info( 'Starting new round with ' . count( $this->pending ) . ' instances' );
 		}
-		if ( empty( $this->pending ) ) {
-			return null;
+		while ( !empty( $this->pending ) ) {
+			$instance = array_shift( $this->pending );
+			if ( isset( $this->inFlight[$instance] ) ) {
+				continue;
+			}
+			$this->inFlight[$instance] = true;
+			return $instance;
 		}
-		return array_shift( $this->pending );
+		return null;
 	}
 
 	private function fetchAll() {
-		$this->assertManagementConnection();
-		$table = $this->config->getConnection()['dbprefix'] . 'simple_farmer_instances';
 		$include = $this->config->getFarmConfig()['include-instances'] ?? [];
 		$exclude = $this->config->getFarmConfig()['exclude-instances'] ?? [];
 		$include = array_diff( $include, $exclude );
 
-		$rows = $this->managementDb->query( "SELECT sfi_path FROM $table WHERE sfi_status = 'ready'" );
 		$instances = [];
-		$row = $rows->fetch_assoc();
-
-		while ( $row !== null ) {
-			$path = $row['sfi_path'];
-
+		foreach ( $this->getReadyInstancePaths() as $path ) {
 			if (
 				( !empty( $include ) && !in_array( $path, $include ) ) ||
 				( empty( $include ) && !empty( $exclude ) && in_array( $path, $exclude ) )
 			) {
-				$row = $rows->fetch_assoc();
 				continue;
 			}
-
 			$instances[] = $path;
-			$row = $rows->fetch_assoc();
 		}
 
 		$instances[] = 'w';
@@ -63,30 +73,27 @@ class DatabaseQueue implements Queue {
 	}
 
 	public function onFailure( string $instance ): void {
-		$this->pending[] = $instance;
+		// Will be retried in the next round, re-queueing immediately would hot-loop on broken instances
+		unset( $this->inFlight[$instance] );
 	}
 
 	public function onSuccess( string $instance ): void {
-		// NOOP
+		unset( $this->inFlight[$instance] );
 	}
 
 	/**
-	 * @return void
+	 * @return string[]
 	 */
-	protected function assertManagementConnection() {
-		if ( $this->managementDb === null ) {
-			$this->managementDb = new mysqli(
-				$this->config->getConnection()['dbserver'],
-				$this->config->getConnection()['dbuser'],
-				$this->config->getConnection()['dbpassword'],
-				$this->config->getConnection()['dbname'],
-				$this->config->getConnection()['dbport']
-			);
-		}
-		// Test connection
-		$this->managementDb->query( 'SELECT 1' );
-		if ( $this->managementDb->errno ) {
-			$this->logger->error( 'Management database connection failed' );
+	protected function getReadyInstancePaths(): array {
+		try {
+			if ( $this->managementDb === null ) {
+				$this->managementDb = ManagementDatabaseFactory::create(
+					$this->config->getConnection(), $this->logger
+				);
+			}
+			return $this->managementDb->getReadyInstancePaths();
+		} catch ( ManagementDatabaseException $e ) {
+			$this->logger->error( 'Management database query failed: ' . $e->getMessage() );
 			exit( 1 );
 		}
 	}

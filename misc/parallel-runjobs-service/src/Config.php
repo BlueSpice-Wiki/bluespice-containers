@@ -2,6 +2,7 @@
 
 namespace BlueSpice\Service\ParallelRunJobs;
 
+use BlueSpice\Service\ParallelRunJobs\Database\ManagementDatabaseFactory;
 use InvalidArgumentException;
 
 class Config {
@@ -32,8 +33,10 @@ class Config {
 	public static function newFromValues( mixed $values ): static {
 		$environment = $values['environment'] ?? [];
 		$wiki = $values['wiki'] ?? [];
-		$envLogLevel = getenv( 'PARALLEL_RUNJOBS_SERVICE_LOGLEVEL' );
-		$logLevel = $envLogLevel !== false ? $envLogLevel : ( $values['loglevel'] ?? 'NOTICE' );
+		$envLogLevel = trim( (string)getenv( 'PARALLEL_RUNJOBS_SERVICE_LOGLEVEL' ) );
+		$logLevel = static::normalizeLogLevel(
+			$envLogLevel !== '' ? $envLogLevel : ( $values['loglevel'] ?? 'NOTICE' )
+		);
 
 		$jobs = $values['runjobs'] ?? [];
 		$farm = $values['farm'] ?? [];
@@ -46,13 +49,17 @@ class Config {
 		if ( $wiki['type'] === 'farm' ) {
 			$dbConfig = $values['database'] ?? [];
 			static::assertRequiredValues( [ 'dbname', 'dbuser', 'dbpassword' ], $dbConfig );
+			$dbType = static::normalizeDbType( $dbConfig['dbtype'] ?? 'mysql' );
 			$connection = [
+				'dbtype' => $dbType,
 				'dbserver' => $dbConfig['dbserver'] ?? 'localhost',
 				'dbname' => $dbConfig['dbname'],
 				'dbuser' => $dbConfig['dbuser'],
 				'dbpassword' => $dbConfig['dbpassword'],
 				'dbprefix' => $dbConfig['dbprefix'] ?? '',
-				'dbport' => $dbConfig['dbport'] ?? '3306',
+				'dbport' => (int)( $dbConfig['dbport'] ?? ManagementDatabaseFactory::DEFAULT_PORTS[$dbType] ),
+				// PostgreSQL only, same as MediaWiki's `$wgDBmwschema`
+				'dbschema' => $dbConfig['dbschema'] ?? 'mediawiki',
 			];
 			if ( $queue === 'redis' ) {
 				$redisConfig = $values['redis'] ?? [];
@@ -86,8 +93,48 @@ class Config {
 			$jobs,
 			$farm,
 			$environment,
-			strtoupper( $logLevel )
+			$logLevel
 		);
+	}
+
+	/**
+	 * Accepts the PSR-3 level names case-insensitively, and `warn` (as in `WIKI_LOG_LEVEL`)
+	 *
+	 * @param string $logLevel
+	 * @return string
+	 */
+	protected static function normalizeLogLevel( string $logLevel ): string {
+		$logLevel = strtoupper( trim( $logLevel ) );
+		if ( $logLevel === 'WARN' ) {
+			$logLevel = 'WARNING';
+		}
+		$valid = [ 'DEBUG', 'INFO', 'NOTICE', 'WARNING', 'ERROR', 'CRITICAL', 'ALERT', 'EMERGENCY' ];
+		if ( !in_array( $logLevel, $valid ) ) {
+			throw new InvalidArgumentException(
+				"Invalid log level: $logLevel, must be one of " . implode( ', ', $valid ) . ' or WARN'
+			);
+		}
+		return $logLevel;
+	}
+
+	/**
+	 * Accepts MediaWiki's `$wgDBtype` values and `pgsql`/`postgresql` as alias for `postgres`
+	 *
+	 * @param string $dbType
+	 * @return string
+	 */
+	protected static function normalizeDbType( string $dbType ): string {
+		$dbType = strtolower( trim( $dbType ) );
+		if ( in_array( $dbType, [ 'pgsql', 'postgresql' ] ) ) {
+			$dbType = 'postgres';
+		}
+		if ( !isset( ManagementDatabaseFactory::TYPES[$dbType] ) ) {
+			throw new InvalidArgumentException(
+				"Invalid database type: $dbType, must be one of "
+					. implode( ', ', array_keys( ManagementDatabaseFactory::TYPES ) )
+			);
+		}
+		return $dbType;
 	}
 
 	/**
