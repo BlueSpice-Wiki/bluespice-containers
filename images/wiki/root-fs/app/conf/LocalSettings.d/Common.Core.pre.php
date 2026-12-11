@@ -14,25 +14,55 @@ $GLOBALS['wgEmergencyContact'] = trim( getenv( 'WIKI_EMERGENCYCONTACT' ) );
 $GLOBALS['wgPasswordSender'] = trim( getenv( 'WIKI_PASSWORDSENDER' ) );
 $GLOBALS['wgDBtype'] = trim( getenv( 'DB_TYPE' ) );
 $GLOBALS['wgDBserver'] = trim( getenv( 'DB_HOST' ) );
+if ( getenv( 'DB_PRIMARY_HOST' ) ) {
+	$GLOBALS['wgDBserver'] = null;
+	$GLOBALS['wgDBservers'] = [
+		'host' => trim( getenv( 'DB_PRIMARY_HOST' ) ),
+		'dbname' => trim( getenv( 'DB_NAME' ) ),
+		'user' => trim( getenv( 'DB_USER' ) ),
+		'password' => trim( getenv( 'DB_PASS' ) ),
+		'type' => $GLOBALS['wgDBtype'],
+		'flags' => DBO_DEFAULT,
+		'load' => 0,
+	];
+	$replicaHosts = trim( getenv( 'DB_REPLICA_HOSTS' ) );
+	$replicaHosts = array_filter( array_map( 'trim', explode( ',', $replicaHosts ) ) );
+	foreach ( $replicaHosts as $replicaHost ) {
+		$GLOBALS['wgDBservers'][] = [
+			'host' => $replicaHost,
+			'dbname' => trim( getenv( 'DB_NAME' ) ),
+			'user' => trim( getenv( 'DB_USER' ) ),
+			'password' => trim( getenv( 'DB_PASS' ) ),
+			'type' => $GLOBALS['wgDBtype'],
+			'flags' => DBO_DEFAULT,
+			'load' => 1,
+		];
+	}
+	unset( $replicaHosts );
+}
 $GLOBALS['wgDBname'] = trim( getenv( 'DB_NAME' ) );
 $GLOBALS['wgDBuser'] = trim( getenv( 'DB_USER' ) );
 $GLOBALS['wgDBpassword'] = trim(  getenv( 'DB_PASS' ) );
 $GLOBALS['wgDBprefix'] = trim(  getenv( 'DB_PREFIX' ) );
+$GLOBALS['wgDBssl'] = getenv( 'DB_SSL' ) ? true : false;
+if ( $GLOBALS['wgDBtype'] === 'postgres' ) {
+	// Keep in sync with `--dbschema` of `run-installation.d/020-install-database`
+	$GLOBALS['wgDBmwschema'] = trim( getenv( 'DB_SCHEMA' ) ) ?: 'mediawiki';
+	$GLOBALS['wgDBport'] = trim( getenv( 'DB_PORT' ) ) ?: '5432';
+}
 $GLOBALS['wgDBTableOptions'] = "ENGINE=InnoDB, DEFAULT CHARSET=binary";
-
 $GLOBALS['wgMessageCacheType'] = CACHE_ACCEL;
+// Compression is done by nginx (`gzip` in `/etc/nginx/nginx.conf`), not by `MediaWiki\Output\OutputHandler`.
+// Uncompressed output also allows MediaWiki to send a correct `Content-Length` to nginx
+$GLOBALS['wgDisableOutputCompression'] = true;
 $GLOBALS['wgLocalisationCacheConf']['store'] = 'files';
 $GLOBALS['wgLocalisationCacheConf']['storeDirectory'] = "/tmp/cache/l10n";
 $GLOBALS['wgEnableUploads'] = true;
 $GLOBALS['wgUploadPath'] = $GLOBALS['wgScriptPath'] . '/img_auth.php';
-// Use thumb.php for on-demand thumbnail creation instead of pre-generating at parse time.
-// transformVia404 is NOT used: that approach requires the web server to serve thumbnail files
-// directly from the filesystem (so a missing file triggers a 404 → handler chain). Since all
-// image delivery here goes through img_auth.php (a PHP entrypoint), there is no direct
-// filesystem serving — a 404 would mean the file truly does not exist, not merely that the
-// thumbnail hasn't been rendered yet. thumb.php is therefore the correct mechanism.
-$GLOBALS['wgThumbnailScriptPath'] = $GLOBALS['wgScriptPath'] . '/thumb.php';
-$GLOBALS['wgGenerateThumbnailOnParse'] = false;
+// WebDAV: Token-less endpoint is "<WIKI_BASE_PATH>_webdav/", MS Office links use
+// "<WIKI_BASE_PATH>_webdav-<TOKEN>/" (see nginx_bluespice). Farm instances: `Farm.Base.post.php`
+$GLOBALS['wgWebDAVBaseUri'] = trim( getenv( 'WIKI_BASE_PATH' ) ) . '_webdav/';
+$GLOBALS['wgWebDAVAuthType'] = 'token';
 $GLOBALS['wgNativeImageLazyLoading'] = true;
 $GLOBALS['wgUseImageMagick'] = true;
 $GLOBALS['wgImageMagickConvertCommand'] = "/usr/bin/magick";
@@ -64,7 +94,7 @@ if ( getenv('WIKI_PROXY') ) {
 	} );
 }
 if ( getenv( 'WIKI_SUBSCRIPTION_KEY' ) ) {
-	$GLOBALS['bsgOverrideLicenseKey'] = trim( getenv( 'WIKI_SUBSCRIPTION_KEY' ) ) ;
+	$GLOBALS['bsgOverrideSubscriptionKey'] = trim( getenv( 'WIKI_SUBSCRIPTION_KEY' ) ) ;
 }
 
 $GLOBALS['wgPdfProcessor'] = '/usr/bin/gs';
@@ -88,9 +118,9 @@ if ( getenv( 'DEV_WIKI_DEBUG_LOGCHANNELS' ) ) {
 
 // Taken from `extensions/BlueSpiceWikiFarm/src/Dispatcher.php`
 // Not all of this may be required
-$GLOBALS['wgUploadDirectory'] = "/data/bluespice/images";
+$GLOBALS['wgUploadDirectory'] = bsDataDir( 'images' );
 $GLOBALS['wgReadOnlyFile'] = "{$GLOBALS['wgUploadDirectory']}/lock_yBgMBwiR";
 $GLOBALS['wgFileCacheDirectory'] = "{$GLOBALS['wgUploadDirectory']}/cache";
 $GLOBALS['wgDeletedDirectory'] = "{$GLOBALS['wgUploadDirectory']}/deleted";
-$GLOBALS['wgCacheDirectory'] = "/data/bluespice/cache";
-define( 'BSROOTDIR', '/data/bluespice/extensions/BlueSpiceFoundation' );
+$GLOBALS['wgCacheDirectory'] = bsDataDir( 'cache' );
+define( 'BSROOTDIR', bsDataDir( 'extensions/BlueSpiceFoundation' ) );

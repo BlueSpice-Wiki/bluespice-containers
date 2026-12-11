@@ -1,0 +1,24 @@
+#!/bin/bash
+# Must be sourced (`source /app/bin/init-php-error-reporting`) by the `start-*` scripts, as it exports variables.
+# Sets `WIKI_ERROR_REPORTING` based on `WIKI_LOG_LEVEL` and applies it to the PHP configuration.
+
+WIKI_LOG_LEVEL="${WIKI_LOG_LEVEL:-error}"
+export WIKI_LOG_LEVEL
+
+case "${WIKI_LOG_LEVEL}" in
+  debug)
+    export WIKI_ERROR_REPORTING="E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED"
+    ;;
+  warn)
+    export WIKI_ERROR_REPORTING="E_ALL & ~E_NOTICE & ~E_USER_NOTICE & ~E_PARSE & ~E_DEPRECATED & ~E_USER_DEPRECATED"
+    ;;
+  error)
+    export WIKI_ERROR_REPORTING="E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR"
+    ;;
+  *)
+    export WIKI_ERROR_REPORTING="E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR"
+    export WIKI_LOG_LEVEL="error"
+    ;;
+esac
+
+substitutePlaceholders /app/conf/90-bluespice-overrides.ini

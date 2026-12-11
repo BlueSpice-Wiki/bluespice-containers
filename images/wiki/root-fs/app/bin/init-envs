@@ -10,7 +10,9 @@ export FILESTORE_HOST=${FILESTORE_HOST:--}
 
 # Cache service defaults
 export CACHE_HOST=${CACHE_HOST:-cache}
-export CACHE_PORT=${CACHE_PORT:-11211}
+# CACHE_PORT has no default here, as it depends on CACHE_TYPE (memcached: 11211, redis/valkey: 6379).
+# It is set in `/app/conf/LocalSettings.d/Common.Cache.pre.php`
+export CACHE_PORT=${CACHE_PORT:-}
 
 # Chat defaults
 export CHAT_HOST=${CHAT_HOST:-chat}
@@ -22,8 +24,13 @@ export DB_HOST=${DB_HOST:-database}
 export DB_NAME=${DB_NAME:-bluespice}
 # DB_PASS is mandatory and has no default value
 export DB_PREFIX=${DB_PREFIX:-}
+export DB_PRIMARY_HOST=${DB_PRIMARY_HOST:-}
+export DB_REPLICA_HOSTS=${DB_REPLICA_HOSTS:-}
 export DB_ROOT_PASS=${DB_ROOT_PASS:-}
 export DB_ROOT_USER=${DB_ROOT_USER:-}
+# Schema of the MediaWiki tables, only used with DB_TYPE=postgres
+export DB_SCHEMA=${DB_SCHEMA:-mediawiki}
+# `mysql` or `postgres`
 export DB_TYPE=${DB_TYPE:-mysql}
 export DB_USER=${DB_USER:-bluespice}
 
@@ -35,11 +42,6 @@ export DEV_WIKI_DEBUG_LOGCHANNELS=${DEV_WIKI_DEBUG_LOGCHANNELS:-}
 # Additional ones see below
 export DIAGRAM_PATH=${DIAGRAM_PATH:-/_diagram/}
 
-# Formula service defaults
-export FORMULA_HOST=${FORMULA_HOST:-formula}
-export FORMULA_PORT=${FORMULA_PORT:-10044}
-export FORMULA_PROTOCOL=${FORMULA_PROTOCOL:-http}
-
 # PDF service defaults
 export PDF_HOST=${PDF_HOST:-pdf}
 export PDF_PORT=${PDF_PORT:-8080}
@@ -47,6 +49,13 @@ export PDF_PROTOCOL=${PDF_PROTOCOL:-http}
 
 # SimpleSAMLphp Service Provider defaults
 export SAML_SESSION_API_ALLOWED=${SAML_SESSION_API_ALLOWED:-}
+# Writable directory for cache, logs and data of SimpleSAMLphp. Its content is not persistent state, as
+# SimpleSAMLphp stores its data in the database
+export SAML_DATA_DIR=${SAML_DATA_DIR:-/data/simplesamlphp}
+# Read-only files, e.g. mounted from secrets/configs (Kubernetes: Secret/ConfigMap)
+export SAML_PRIVATE_KEY_FILE=${SAML_PRIVATE_KEY_FILE:-/data/simplesamlphp/certs/saml.pem}
+export SAML_CERTIFICATE_FILE=${SAML_CERTIFICATE_FILE:-/data/simplesamlphp/certs/saml.crt}
+export SAML_IDP_METADATA_FILE=${SAML_IDP_METADATA_FILE:-/data/simplesamlphp/saml_idp_metadata.xml}
 export INTERNAL_SIMPLESAMLPHP_SESSION_API_TOKEN=${INTERNAL_SIMPLESAMLPHP_SESSION_API_TOKEN:-}
 
 # Search service defaults
@@ -67,29 +76,37 @@ export SMTP_USER=${SMTP_USER:-}
 export TZ=${TZ:-UTC}
 
 # Wiki defaults
+# Base directory of the application data. Defaults below are derived from it. Without S3 (`FILESTORE_HOST`) it
+# must be persistent and shared by all wiki containers. With S3 it only holds caches and temporary files, so it
+# can be a non-shared, ephemeral directory (e.g. Kubernetes `emptyDir`), except for the features listed in README.md
+export WIKI_DATA_DIR=${WIKI_DATA_DIR:-/data/bluespice}
 export WIKI_BASE_PATH=${WIKI_BASE_PATH:-/}
 export WIKI_EMERGENCYCONTACT=${WIKI_EMERGENCYCONTACT:-}
 export WIKI_FARM_DB_PREFIX=${WIKI_FARM_DB_PREFIX:-sfr_}
 export WIKI_FARM_USE_SHARED_DB=${WIKI_FARM_USE_SHARED_DB:-}
 export WIKI_HOST=${WIKI_HOST:-localhost}
 export WIKI_INITIAL_ADMIN_PASS=${WIKI_INITIAL_ADMIN_PASS:-}
+# The installer writes a generated password of the initial admin into this file
+export WIKI_INITIAL_ADMIN_PASS_FILE=${WIKI_INITIAL_ADMIN_PASS_FILE:-/data/initialAdminPassword}
 export WIKI_INITIAL_ADMIN_USER=${WIKI_INITIAL_ADMIN_USER:-Admin}
+export WIKI_JWT_PRIVATE_KEY_FILE=${WIKI_JWT_PRIVATE_KEY_FILE:-$WIKI_DATA_DIR/jwt_private.key}
 export WIKI_LANG=${WIKI_LANG:-en}
 export WIKI_LOG_LEVEL=${WIKI_LOG_LEVEL:-error}
 export WIKI_NAME=${WIKI_NAME:-BlueSpice}
-export WIKI_OAUTH2_PRIVATE_KEY_FILE=${WIKI_OAUTH2_PRIVATE_KEY_FILE:-/data/bluespice/oauth_private.key}
-export WIKI_OAUTH2_PUBLIC_KEY_FILE=${WIKI_OAUTH2_PUBLIC_KEY_FILE:-/data/bluespice/oauth_public.key}
+export WIKI_OAUTH2_PRIVATE_KEY_FILE=${WIKI_OAUTH2_PRIVATE_KEY_FILE:-$WIKI_DATA_DIR/oauth_private.key}
+export WIKI_OAUTH2_PUBLIC_KEY_FILE=${WIKI_OAUTH2_PUBLIC_KEY_FILE:-$WIKI_DATA_DIR/oauth_public.key}
 export WIKI_PORT=${WIKI_PORT:-443}
-export WIKI_POST_INIT_SETTINGS_FILE=${WIKI_POST_INIT_SETTINGS_FILE:-/data/bluespice/post-init-settings.php}
-export WIKI_PRE_INIT_SETTINGS_FILE=${WIKI_PRE_INIT_SETTINGS_FILE:-/data/bluespice/pre-init-settings.php}
+export WIKI_POST_INIT_SETTINGS_FILE=${WIKI_POST_INIT_SETTINGS_FILE:-$WIKI_DATA_DIR/post-init-settings.php}
+export WIKI_PRE_INIT_SETTINGS_FILE=${WIKI_PRE_INIT_SETTINGS_FILE:-$WIKI_DATA_DIR/pre-init-settings.php}
+# Profiles of the Excimer profiler (`_profiler`), see README.md. Does not need to be persistent or shared
+export WIKI_PROFILER_DIR=${WIKI_PROFILER_DIR:-$WIKI_DATA_DIR/logs}
 export WIKI_PROTOCOL=${WIKI_PROTOCOL:-https}
+# Optional, e.g. mounted from a config (Kubernetes: ConfigMap). If it does not exist, a default is used
+export WIKI_ROBOTS_TXT_FILE=${WIKI_ROBOTS_TXT_FILE:-$WIKI_DATA_DIR/robots.txt}
 export WIKI_SUBSCRIPTION_KEY=${WIKI_SUBSCRIPTION_KEY:-}
 export WIKI_STATUSCHECK_ALLOWED=${WIKI_STATUSCHECK_ALLOWED:-}
 export FARM_DEFAULT_INSTANCE=${FARM_DEFAULT_INSTANCE:-}
 export WIKI_ARTICLE_PATH=${WIKI_ARTICLE_PATH:-wiki}
-
-# WIKI_PROXY - more sophisticated detection
-export WIKI_PROXY=${WIKI_PROXY:-$(getent hosts proxy | awk '{ print $1 ; exit }')}
 
 # WIKI_PASSWORDSENDER - depends on WIKI_HOST
 export WIKI_PASSWORDSENDER=${WIKI_PASSWORDSENDER:-no-reply@$WIKI_HOST}
@@ -111,11 +128,17 @@ export DIAGRAM_PROTOCOL=${DIAGRAM_PROTOCOL:-$WIKI_PROTOCOL}
 
 # SAML_LOG_LEVEL - depends on WIKI_LOG_LEVEL
 export SAML_LOG_LEVEL=${SAML_LOG_LEVEL:-$WIKI_LOG_LEVEL}
+# PARALLEL_RUNJOBS_SERVICE_LOGLEVEL - depends on WIKI_LOG_LEVEL
+export PARALLEL_RUNJOBS_SERVICE_LOGLEVEL=${PARALLEL_RUNJOBS_SERVICE_LOGLEVEL:-$WIKI_LOG_LEVEL}
 
 # Path adjustments
 export PATH=$PATH:/app/bin
 
 EOF
+
+# WIKI_PROXY is handled outside the heredoc to resolve the proxy IP only once
+WIKI_PROXY=${WIKI_PROXY:-$(getent hosts proxy | awk '{ print $1; exit }')}
+echo "export WIKI_PROXY=${WIKI_PROXY}" >> /app/.env
 
 # For b/c, in case 5.2 bluespice/helper was not used and file was not migrated therefore
 if [ -f /data/.wikienv ]; then
@@ -132,6 +155,7 @@ if [ -d /run/secrets/ ]; then
   for secret in $(find /run/secrets/ -maxdepth 1 -type f | grep -E '/[A-Z_]+$' | xargs -n1 -r basename); do
     # For grep:
     # - INTERNAL_CHAT_TOKEN
+    # - INTERNAL_CHAT_WIKI_API_KEY
     # - INTERNAL_SIMPLESAMLPHP_ADMIN_PASS
     # - INTERNAL_SIMPLESAMLPHP_SECRET_SALT
     # - INTERNAL_WIKI_SECRETKEY

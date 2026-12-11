@@ -1,4 +1,6 @@
 #!/bin/bash
+# Runs the one-off scripts in `/app/bin/<type>.d` (`preupdate`, `postupdate`), each only once per installation.
+# Which scripts already ran is stored in the database, see `update-state`.
 
 set -o errexit
 set -o nounset
@@ -6,30 +8,45 @@ set -o pipefail
 
 type=$1
 scriptDir=/app/bin/$type.d
-logDir=/data/bluespice/logs/$type
 timestamp=$(date +%Y%m%d%H%M%S)
+
+# Logs are written to the container log, and additionally into `$logDir`, if it is writable (e.g. Docker Compose)
+logDir="${WIKI_DATA_DIR:-/data/bluespice}/logs/$type"
+writeLogFiles=false
+if mkdir -p "$logDir" 2>/dev/null && [ -w "$logDir" ]; then
+	writeLogFiles=true
+fi
 
 echo "Running $type scripts"
 
 for f in "$scriptDir"/*; do
-	set -o errexit
-	scriptName=$(basename $f)
-	logFile=/data/bluespice/logs/$type/$scriptName.log
-	errorLogFile=/data/bluespice/logs/$type/$scriptName.$timestamp.error.log
-        if [ ! -f "$f" ]; then
-                continue
-        fi
-	if [ -f "$logFile" ]; then
+	if [ ! -f "$f" ]; then
 		continue
+	fi
+	scriptName=$(basename "$f")
+	stateKey="$type:$scriptName"
+	if [ -n "$(update-state get "$stateKey")" ]; then
+		continue
+	fi
+	# Migration: Before, a script was marked as done by its log file
+	if [ -f "$logDir/$scriptName.log" ]; then
+		update-state set "$stateKey" "migrated-$timestamp"
+		continue
+	fi
+
+	logFile=/dev/null
+	if [ "$writeLogFiles" == "true" ]; then
+		logFile="$logDir/$scriptName.log"
 	fi
 
 	echo ""
 	echo "$f"
-	set +o errexit
-	"$f" | tee -a $logFile
-	if [ $? -ne 0 ]; then
-	       echo "Error running $f"
-	       mv $logFile $errorLogFile
-	       exit 1
+	if ! "$f" | tee -a "$logFile"; then
+		echo "Error running $f"
+		if [ "$logFile" != "/dev/null" ]; then
+			mv "$logFile" "$logDir/$scriptName.$timestamp.error.log"
+		fi
+		exit 1
 	fi
+	update-state set "$stateKey" "$timestamp"
 done

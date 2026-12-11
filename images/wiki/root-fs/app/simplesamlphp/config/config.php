@@ -66,9 +66,10 @@ $customConfig = [
 		'validatexml' => getenv( 'DEV_WIKI_DEBUG' ) ?: false,
 	],
 
-	'cachedir' => '/data/simplesamlphp/cache/',
-	'loggingdir' => '/data/simplesamlphp/logs/',
-	'datadir' => '/data/simplesamlphp/data/',
+	// `SAML_DATA_DIR`: Writable, not necessarily persistent (sessions etc. are stored in the database)
+	'cachedir' => rtrim( getenv( 'SAML_DATA_DIR' ) ?: '/data/simplesamlphp', '/' ) . '/cache/',
+	'loggingdir' => rtrim( getenv( 'SAML_DATA_DIR' ) ?: '/data/simplesamlphp', '/' ) . '/logs/',
+	'datadir' => rtrim( getenv( 'SAML_DATA_DIR' ) ?: '/data/simplesamlphp', '/' ) . '/data/',
 
 	'showerrors' => getenv( 'DEV_WIKI_DEBUG' ) ?: false,
 	'errorreporting' => true,
@@ -86,7 +87,7 @@ $customConfig = [
 	'sendmail_from' => getenv('WIKI_EMERGENCYCONTACT'),
 
 	'store.type' => 'sql',
-	'store.sql.dsn' => 'mysql:dbname=' . ( getenv('DB_NAME') ) . ';host=' . getenv('DB_HOST'),
+	'store.sql.dsn' => 'mysql:dbname=' . ( getenv('DB_NAME') ) . ';host=' . ( getenv('DB_PRIMARY_HOST') ?: getenv('DB_HOST') ),
 	'store.sql.username' => getenv('DB_USER'),
 	'store.sql.password' => getenv('DB_PASS'),
 	'store.sql.prefix' => ( getenv('DB_PREFIX') ) . 'SimpleSAMLphp_',

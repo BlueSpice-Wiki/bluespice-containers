@@ -5,23 +5,35 @@ if ( isset( $_REQUEST['_profiler'] ) ) {
 	$excimer->setPeriod( 0.001 ); // 1ms
 	$excimer->setEventType( EXCIMER_REAL );
 	$excimer->start();
-	register_shutdown_function( function () use ( $excimer ) {
+	$profilerType = $_REQUEST['_profiler'] === 'speedscope' ? 'speedscope' : 'trace';
+	$fileExt = $profilerType === 'speedscope' ? 'json' : 'log';
+	$timestamp = ( new DateTime )->format( 'Y-m-d_His_v' );
+	$entryPoint = basename( $_SERVER['SCRIPT_NAME'] ?? 'unknown', '.php' );
+	// `WIKI_PROFILER_DIR`, default `$WIKI_DATA_DIR/logs`. Does not need to be persistent or shared, e.g. `/tmp/profiles`
+	$profilerDir = rtrim( getenv( 'WIKI_PROFILER_DIR' ) ?: bsDataDir( 'logs' ), '/' );
+	$profilerFile = "$profilerDir/{$profilerType}-{$timestamp}-{$entryPoint}.{$fileExt}";
+	// The file is written after the response was sent, so the header must be set now. With multiple containers,
+	// it tells which one has the profile, e.g. to get it with `kubectl cp <pod>:<file> .` or `docker cp`
+	if ( !headers_sent() ) {
+		header( 'X-BlueSpice-Profile: ' . gethostname() . ':' . $profilerFile );
+	}
+	register_shutdown_function( static function () use ( $excimer, $profilerType, $profilerFile ) {
 		$excimer->stop();
-		$profilerType = $_REQUEST['_profiler'] === 'speedscope' ? 'speedscope' : 'trace';
-		$fileExt = $_REQUEST['_profiler'] === 'speedscope' ? 'json' : 'log';
 		unset( $_REQUEST['_profiler'] ); // Prevent `Unrecognized parameter: _profiler.` on API modules
-		$timestamp = ( new DateTime )->format( 'Y-m-d_His_v' );
-		$filename = "/data/bluespice/logs/{$profilerType}-{$timestamp}-" . MW_ENTRY_POINT . ".{$fileExt}";
 		$fileContent = '';
 		if ( $profilerType === 'speedscope' ) {
 			$data = $excimer->getLog()->getSpeedscopeData();
-			$data['profiles'][0]['name'] = $_SERVER['REQUEST_URI'];
+			$data['profiles'][0]['name'] = $_SERVER['REQUEST_URI'] ?? '';
 			$fileContent = json_encode( $data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
-		} else if ( $profilerType === 'trace' ) {
+		} else {
 			$fileContent = $excimer->getLog()->formatCollapsed();
 		}
-		file_put_contents( $filename, $fileContent );
+		if ( !is_dir( dirname( $profilerFile ) ) ) {
+			@mkdir( dirname( $profilerFile ), 0775, true );
+		}
+		file_put_contents( $profilerFile, $fileContent );
 	} );
+	unset( $profilerType, $fileExt, $timestamp, $entryPoint, $profilerDir, $profilerFile );
 }
 
 /**
@@ -92,6 +104,21 @@ function bsAssembleURL( $proto, $hostname, $port, $path = [], $username = [], $p
 	}
 
 	return "$protocol://$auth$host{$portSuffix}$path";
+}
+
+/**
+ * Returns the base directory of the application data (`WIKI_DATA_DIR`, default `/data/bluespice`),
+ * or a path within it.
+ *
+ * Without S3 (`FILESTORE_HOST`) it must be persistent and shared by all wiki containers. With S3 it only holds
+ * caches and temporary files, so it can be a non-shared, ephemeral directory (e.g. Kubernetes `emptyDir`).
+ *
+ * @param string $path Relative path within the directory, e.g. `images`
+ * @return string Without trailing slash
+ */
+function bsDataDir( string $path = '' ): string {
+	$dir = rtrim( trim( getenv( 'WIKI_DATA_DIR' ) ?: '' ) ?: '/data/bluespice', '/' );
+	return $path === '' ? $dir : $dir . '/' . ltrim( $path, '/' );
 }
 
 /**

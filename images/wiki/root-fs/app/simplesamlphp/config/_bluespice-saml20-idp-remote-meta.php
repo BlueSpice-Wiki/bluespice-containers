@@ -1,7 +1,7 @@
 <?php
 
 try {
-	$xmldata = file_get_contents( '/data/simplesamlphp/saml_idp_metadata.xml' );
+	$xmldata = file_get_contents( getenv( 'SAML_IDP_METADATA_FILE' ) ?: '/data/simplesamlphp/saml_idp_metadata.xml' );
 	$entities = \SimpleSAML\Metadata\SAMLParser::parseDescriptorsString( $xmldata );
 
 	$idpRemoteMetaData = [];

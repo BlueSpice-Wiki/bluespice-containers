@@ -13,8 +13,9 @@ $config = [
 		'entityID' => $baseUrl,
 		'idp' => $idpRemoteMetaData['entityid'],
 		'discoURL' => null,
-		'privatekey' => '/data/simplesamlphp/certs/saml.pem',
-		'certificate' => '/data/simplesamlphp/certs/saml.crt',
+		// Can be mounted from secrets (Kubernetes: Secret)
+		'privatekey' => getenv( 'SAML_PRIVATE_KEY_FILE' ) ?: '/data/simplesamlphp/certs/saml.pem',
+		'certificate' => getenv( 'SAML_CERTIFICATE_FILE' ) ?: '/data/simplesamlphp/certs/saml.crt',
 		'NameIDPolicy' => []
 	]
 ];

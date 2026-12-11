@@ -1,0 +1,89 @@
+# Default robots.txt of the `bluespice/wiki` image, inspired by https://en.wikipedia.org/robots.txt
+# Replace it with a custom file (`WIKI_ROBOTS_TXT_FILE`, default `$WIKI_DATA_DIR/robots.txt`), e.g. mounted from a
+# config (Kubernetes: ConfigMap). The paths below are filled in on container start (`start-web`).
+
+# Tools that copy entire sites, and crawlers that are known to request much too fast
+User-agent: MJ12bot
+Disallow: /
+
+User-agent: HTTrack
+Disallow: /
+
+User-agent: wget
+Disallow: /
+
+User-agent: WebCopier
+Disallow: /
+
+User-agent: WebStripper
+Disallow: /
+
+User-agent: WebReaper
+Disallow: /
+
+User-agent: WebZIP
+Disallow: /
+
+User-agent: SiteSnagger
+Disallow: /
+
+User-agent: Offline Explorer
+Disallow: /
+
+User-agent: Teleport
+Disallow: /
+
+User-agent: TeleportPro
+Disallow: /
+
+User-agent: Download Ninja
+Disallow: /
+
+User-agent: Zealbot
+Disallow: /
+
+User-agent: MSIECrawler
+Disallow: /
+
+User-agent: larbin
+Disallow: /
+
+User-agent: libwww
+Disallow: /
+
+User-agent: grub-client
+Disallow: /
+
+User-agent: k2spider
+Disallow: /
+
+User-agent: NPBot
+Disallow: /
+
+User-agent: Xenu
+Disallow: /
+
+# Friendly bots are welcome viewing content pages, but not dynamically generated pages (history, diffs, old
+# revisions, edit, search, special pages). MediaWiki marks those as `noindex` anyway, this saves the requests.
+# `*/` covers the instances of a wiki farm (`/<instance>/...`).
+User-agent: *
+Crawl-delay: 5
+# Styles/scripts and files are needed to render and index the content pages
+Allow: ###WIKI_BASE_PATH|/###w/load.php?
+Allow: ###WIKI_BASE_PATH|/###*/w/load.php?
+Allow: ###WIKI_BASE_PATH|/###w/img_auth.php/
+Allow: ###WIKI_BASE_PATH|/###*/w/img_auth.php/
+Disallow: ###WIKI_BASE_PATH|/###w/
+Disallow: ###WIKI_BASE_PATH|/###*/w/
+# Internal endpoints of services (e.g. `_sp`, `_chat`, `_webdav`)
+Disallow: ###WIKI_BASE_PATH|/###_
+Disallow: ###WIKI_BASE_PATH|/###*/_
+# Special pages (e.g. RecentChanges), English and German names
+Disallow: ###WIKI_BASE_PATH|/######WIKI_ARTICLE_PATH|wiki###/Special:
+Disallow: ###WIKI_BASE_PATH|/######WIKI_ARTICLE_PATH|wiki###/Special%3A
+Disallow: ###WIKI_BASE_PATH|/######WIKI_ARTICLE_PATH|wiki###/Spezial:
+Disallow: ###WIKI_BASE_PATH|/######WIKI_ARTICLE_PATH|wiki###/Spezial%3A
+Disallow: ###WIKI_BASE_PATH|/###*/###WIKI_ARTICLE_PATH|wiki###/Special:
+Disallow: ###WIKI_BASE_PATH|/###*/###WIKI_ARTICLE_PATH|wiki###/Special%3A
+Disallow: ###WIKI_BASE_PATH|/###*/###WIKI_ARTICLE_PATH|wiki###/Spezial:
+Disallow: ###WIKI_BASE_PATH|/###*/###WIKI_ARTICLE_PATH|wiki###/Spezial%3A

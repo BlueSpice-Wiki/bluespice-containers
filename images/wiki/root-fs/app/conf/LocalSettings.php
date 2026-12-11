@@ -33,9 +33,6 @@ if ( !defined( 'MEDIAWIKI' ) ) {
 		if ( bsInfrastructureFlag( 'INTERNAL_ENABLE_FARM_SHARED_SEARCH' ) ) {
 			require_once "$settingsDir/Farm.SharedSearch.pre.php";
 		}
-		if ( bsInfrastructureFlag( 'INTERNAL_ENABLE_FARM_SHARED_DATABASE' ) ) {
-			require_once "$settingsDir/Farm.SharedDatabase.pre.php";
-		}
 		if ( bsInfrastructureFlag( 'INTERNAL_ENABLE_FARM_SHARED_JOBQUEUE' ) ) {
 			require_once "$settingsDir/Farm.SharedJobQueue.pre.php";
 		}
@@ -44,7 +41,10 @@ if ( !defined( 'MEDIAWIKI' ) ) {
 		}
 	}
 
-	require_once trim( getenv( 'WIKI_PRE_INIT_SETTINGS_FILE' ) );
+	// Optional, e.g. mounted from a config (Kubernetes: ConfigMap). May not exist, e.g. without `/data` volume
+	if ( is_file( trim( getenv( 'WIKI_PRE_INIT_SETTINGS_FILE' ) ?: '' ) ) ) {
+		require_once trim( getenv( 'WIKI_PRE_INIT_SETTINGS_FILE' ) );
+	}
 
 	if ( !$isFarm ) {
 		// Must be included after `WIKI_PRE_INIT_SETTINGS_FILE`
@@ -64,10 +64,10 @@ if ( !defined( 'MEDIAWIKI' ) ) {
 		if ( bsInfrastructureFlag( 'INTERNAL_ENABLE_FARM_SHARED_SEARCH' ) ) {
 			require_once "$settingsDir/Farm.SharedSearch.post.php";
 		}
-		if ( bsInfrastructureFlag( 'INTERNAL_ENABLE_FARM_SHARED_DATABASE' ) ) {
-			require_once "$settingsDir/Farm.SharedDatabase.post.php";
-		}
 	}
 
-	require_once trim( getenv( 'WIKI_POST_INIT_SETTINGS_FILE' ) );
+	// Optional, e.g. mounted from a config (Kubernetes: ConfigMap). May not exist, e.g. without `/data` volume
+	if ( is_file( trim( getenv( 'WIKI_POST_INIT_SETTINGS_FILE' ) ?: '' ) ) ) {
+		require_once trim( getenv( 'WIKI_POST_INIT_SETTINGS_FILE' ) );
+	}
 } )();

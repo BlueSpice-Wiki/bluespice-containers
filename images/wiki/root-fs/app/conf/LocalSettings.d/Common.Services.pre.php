@@ -21,6 +21,8 @@ if ( getenv( 'AV_HOST' ) !== '-' ) {
 $GLOBALS['wgOAuth2PrivateKey'] = trim( getenv( 'WIKI_OAUTH2_PRIVATE_KEY_FILE' ) );
 $GLOBALS['wgOAuth2PublicKey'] = trim( getenv( 'WIKI_OAUTH2_PUBLIC_KEY_FILE' ) );
 
+$GLOBALS['mwsgJWTPrivateKeyFile'] = trim( getenv( 'WIKI_JWT_PRIVATE_KEY_FILE' ) ?: '' );
+
 $GLOBALS['bsgESBackendHost'] = trim( getenv( 'SEARCH_HOST' ) );
 $GLOBALS['bsgESBackendPort'] = trim( getenv( 'SEARCH_PORT' ) );
 $GLOBALS['bsgESBackendTransport'] = trim( getenv( 'SEARCH_PROTOCOL' ) );
@@ -35,19 +37,11 @@ if ( bsInfrastructureConfig( 'INTERNAL_EDITION' ) !== 'free' ) {
 	$GLOBALS['wgDrawioEditorBackendUrl'] = bsAssembleURL( 'DIAGRAM_PROTOCOL', 'DIAGRAM_HOST', 'DIAGRAM_PORT', 'DIAGRAM_PATH' );
 }
 
-$GLOBALS['wgMathValidModes'] = [ 'mathml' ];
-$GLOBALS['wgDefaultUserOptions']['math'] = 'mathml';
+$GLOBALS['wgMathValidModes'] = [ 'native' ];
+$GLOBALS['wgDefaultUserOptions']['math'] = 'native';
+$GLOBALS['wgDefaultUserOptions']['math-popups'] = '1';
 $GLOBALS['wgMaxShellMemory'] = 1228800;
 $GLOBALS['wgHiddenPrefs'][] = 'math';
-// We don't use the `MathMathML` renderer, but `MathMathMLCli`,
-// but `Extension:BlueSpiceInstanceStatus` needs this variable
-$GLOBALS['wgMathMathMLUrl'] = bsAssembleURL( 'FORMULA_PROTOCOL', 'FORMULA_HOST', 'FORMULA_PORT' );
-// By setting `$wgMathoidCli`, `MathMathMLCli` renderer is used
-// instead of `MathMathML`.
-$GLOBALS['wgMathoidCli'] = [
-	'/app/bin/mathoid-remote',
-	$GLOBALS['wgMathMathMLUrl']
-];
 
 $GLOBALS['wgNeoWikiNeo4jInternalWriteUrl'] = $GLOBALS['wgNeoWikiNeo4jInternalReadUrl']
 	= bsAssembleURL(
@@ -68,21 +62,32 @@ $GLOBALS['wgSimpleSAMLphp_HTTPClientConfig'] = [
 
 $GLOBALS['mwsgTokenAuthenticatorSalt'] = getenv( 'INTERNAL_WIKI_TOKEN_AUTH_SALT' );
 
-// While this is not necessarily `bluespice/chat` service specific configuration, we currently assume it is.
-// This may change in future versions. See https://github.com/hallowelt/mwstake-mediawiki-component-token-authenticator/issues/2
-$GLOBALS['mwsgTokenAuthenticatorServiceUser'] = 'ChatBot service user';
-$GLOBALS['mwsgTokenAuthenticatorServiceToken'] = getenv( 'INTERNAL_CHAT_WIKI_ACCESS_TOKEN' );
-$GLOBALS['mwsgTokenAuthenticatorServiceAllowedAPIModules'] = [
-	ApiOpenSearch::class
-];
-$GLOBALS['mwsgTokenAuthenticatorServiceAllowedRestPaths'] = [
-	'/chatintegration',
-	'/mws/v1/user-token/verify',
-	'/mws/v1/app-token/verify',
-	'/mws/v1/app-token/generate',
-	'/mws/v1/mcp/list_tools',
-	'/mws/v1/mcp/get_wiki_map',
-];
+// Static service tokens (`Authorization: ApiKey <token>`), one per service, each limited to the APIs that service
+// uses and running as its own service account (created on first use). A token is only registered if set, as an
+// empty token would match an empty `ApiKey` header.
+// `bluespice/mcp` has no static token, it calls the wiki with the OAuth2 tokens of the users
+// NOTE: mwstake/mediawiki-component-token-authenticator 2.0.0 reads the account of a token from `context-user`
+// (documented as `user-context`)
+$GLOBALS['mwsgTokenAuthenticatorServiceTokens'] = [];
+// Account of the AppTokens (`/mws/v1/app-token/generate`, full access) and of tokens without `context-user`.
+// Currently not used by any service
+$GLOBALS['mwsgTokenAuthenticatorServiceUser'] = 'Service-Account-AppToken';
+// `bluespice/chat` (Extension:ChatBot, Extension:ChatIntegration)
+$GLOBALS['wgReservedUsernames'][] = 'Service-Account-Chat';
+if ( getenv( 'INTERNAL_CHAT_WIKI_API_KEY' ) ) {
+	$GLOBALS['mwsgTokenAuthenticatorServiceTokens'][] = [
+		'token' => getenv( 'INTERNAL_CHAT_WIKI_API_KEY' ),
+		'context-user' => 'Service-Account-Chat',
+		'api-modules' => [
+			ApiOpenSearch::class
+		],
+		'rest-paths' => [
+			'/chatintegration',
+			'/mws/v1/user-token/verify',
+		],
+	];
+}
+
 # By default limit to same subnet as the host (container)
 $GLOBALS['mwsgTokenAuthenticatorServiceCIDR'] =
 	trim( getenv( 'WIKI_SERVICE_TOKEN_AUTH_ALLOWED' ) )
@@ -93,11 +98,17 @@ $GLOBALS['mwsgWireServiceApiKey'] = getenv( 'INTERNAL_WIRE_API_KEY' );
 $GLOBALS['mwsgWireServiceUrl'] = bsAssembleURL( 'WIRE_PROTOCOL', 'WIRE_HOST', 'WIRE_PORT' );
 $GLOBALS['mwsgWireServiceWebsocketUrl'] = $GLOBALS[ 'wgServer' ] . ( trim( getenv( 'WIKI_BASE_PATH' ) ?: '/' ) ) . '_wire';
 
+// `bluespice/statisticsdashboard` service configuration
+// For reading the metrics
+$GLOBALS['bsgStatisticsApiKey'] = trim( getenv( 'INTERNAL_STATISTICS_API_KEY' ) ?: '' );
+$GLOBALS['bsgStatisticsGrafanaDashboardBaseUrl'] = $GLOBALS['wgServer'] . ( trim( getenv( 'WIKI_BASE_PATH' ) ?: '/' ) )
+	. '_statisticsdashboard/d-solo/BlueSpice/bluespice?orgId=1';
+
 // Extension:WikiRAG configuration
 $GLOBALS['wgWikiRAGTarget'] = [
 	'type' => 'local-directory',
 	'configuration' => [
-		'path' => '/data/bluespice/rag'
+		'path' => bsDataDir( 'rag' )
 	]
 ];
 $GLOBALS['wgWikiRAGPipeline'] = [ 'content.wikitext', 'repofile', 'meta.json', 'acl.json' ];

@@ -7,7 +7,7 @@ server {
 	listen 9090 default_server;
 	root /app/bluespice;
 	client_max_body_size ###MAX_UPLOAD_SIZE|1024m###;
-	access_log /proc/1/fd/1;
+	access_log /proc/1/fd/1 json_combined;
 	error_log /proc/1/fd/2 ###WIKI_LOG_LEVEL###;
 	server_tokens off;
 
@@ -34,6 +34,15 @@ server {
 		fastcgi_pass unix:/var/run/php/php-fpm.sock;
 	}
 
+	# Internal redirects of `error_page` to the maintenance and error pages must neither be rewritten to MediaWiki
+	# nor run into `return 503` again. `break` skips all further server-level rewrite directives, including `if`.
+	rewrite ^/(maintenance|error)\.html$ $uri break;
+
+	# Must be checked before the rewrites below, as `rewrite ... last` skips all further server-level directives
+	if (-f /data/maintenance) {
+		return 503;
+	}
+
 	# NOT a no-op, do not remove. Server-level rewrites run BEFORE location
 	# matching, so without this line a /.well-known/* request never reaches
 	# the location above: it falls through to the farm catch-all
@@ -47,12 +56,25 @@ server {
 	rewrite ^/favicon\.ico$ ###WIKI_BASE_PATH|/###w/skins/BlueSpiceDiscovery/resources/images/favicon.ico last;
 	rewrite ^###WIKI_BASE_PATH|/###robots\.txt$ ###WIKI_BASE_PATH|/###robots.txt last;
 	rewrite ^###WIKI_BASE_PATH|/###_sp/(.*)$ ###WIKI_BASE_PATH|/###_sp/$1 last;
-	rewrite ^###WIKI_BASE_PATH|/###webdav/(.*)$ ###WIKI_BASE_PATH|/###w/webdav.php/$1?$args last;
-	rewrite ^###WIKI_BASE_PATH|/###([^/]*)/webdav/(.*)$ ###WIKI_BASE_PATH|/###w/webdav.php/$2?sfr=$1&$args last;
+	# WebDAV (extension "WebDAV", see extensions/WebDAV/docs/webserver.md). NOT a no-op, do not
+	# remove: Like for /.well-known/ above, rewriting the URI to itself with "last" ends the
+	# rewrite phase, so the farm catch-all rules below do not mangle the URI and the WebDAV
+	# locations below get picked. The original URI must reach PHP unchanged as REQUEST_URI
+	# (fastcgi.conf passes $request_uri), as SabreDAV calculates the resource path from it.
+	#  - Token-in-BaseUri (MS Office): ###WIKI_BASE_PATH|/###[<instance>/]_webdav-<TOKEN>/Media/File.docx
+	#  - Token-less (Basic Auth, network drives): ###WIKI_BASE_PATH|/###[<instance>/]_webdav/...
+	# The leading underscore avoids collisions with the paths of farm instances (like `_sp`)
+	rewrite ^(###WIKI_BASE_PATH|/###(?:[^/]+/)?_webdav-[A-Za-z0-9]+(?:/.*)?)$ $1 last;
+	rewrite ^(###WIKI_BASE_PATH|/###(?:[^/]+/)?_webdav(?:/.*)?)$ $1 last;
 	rewrite ^###WIKI_BASE_PATH|/######WIKI_ARTICLE_PATH|wiki###/(.*?).php/(.+)$ ###WIKI_BASE_PATH|/###w/$1.php?sfr=w&title=$2 last;
+	# "/wiki" and "/wiki/" (no title) => main page of the root wiki. Without this rule they
+	# would fall through to the instance catch-all below and end up with "sfr=wiki"
+	rewrite ^###WIKI_BASE_PATH|/######WIKI_ARTICLE_PATH|wiki###/?$ ###WIKI_BASE_PATH|/###w/index.php?sfr=w last;
 	rewrite ^###WIKI_BASE_PATH|/######WIKI_ARTICLE_PATH|wiki###/(.+)$ ###WIKI_BASE_PATH|/###w/index.php?title=$1&sfr=w last;
-	rewrite ^###WIKI_BASE_PATH|/######WIKI_ARTICLE_PATH|wiki###/([^/]+)/?$ ###WIKI_BASE_PATH|/###w/index.php?title=$1&sfr=w last;
-	rewrite ^###WIKI_BASE_PATH|/###w/(.*?)$ ###WIKI_BASE_PATH|/###w/$1?sfr=w last;
+	# "/w" and "/w/" are no valid entry points ("location /w" denies them with 403), so send
+	# the client to the article path instead
+	rewrite ^###WIKI_BASE_PATH|/###w/?$ ###WIKI_BASE_PATH|/######WIKI_ARTICLE_PATH|wiki###/ permanent;
+	rewrite ^###WIKI_BASE_PATH|/###w/(.+)$ ###WIKI_BASE_PATH|/###w/$1?sfr=w last;
 	rewrite ^###WIKI_BASE_PATH|/###([^/]*)/index.php/(.+)$ ###WIKI_BASE_PATH|/###w/$2.php?sfr=$1&title=$3 last;
 	rewrite ^###WIKI_BASE_PATH|/###([^/]*)/(.*?).php/(.+)$ ###WIKI_BASE_PATH|/###w/$2.php/$3?sfr=$1 last;
 	rewrite ^###WIKI_BASE_PATH|/###([^/]*)/(.*?).php ###WIKI_BASE_PATH|/###w/$2.php?sfr=$1 last;
@@ -60,30 +82,69 @@ server {
 	rewrite ^###WIKI_BASE_PATH|/###([^/]*)/(.+)$ ###WIKI_BASE_PATH|/###w/$2 last;
 	rewrite ^###WIKI_BASE_PATH|/###([^/]+)/?$ ###WIKI_BASE_PATH|/###w/index.php?sfr=$1 last;
 
-	if (-f /data/maintenance) {
-		return 503;
-	}
-
 	error_page 503 /maintenance.html;
 	location = /maintenance.html {
 		root /var/www/html;
 		internal;
-		add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
-		add_header Pragma "no-cache";
-		add_header Expires "0";
+		# `always`, as `add_header` is otherwise ignored for error responses
+		add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0" always;
+		add_header Pragma "no-cache" always;
+		add_header Expires "0" always;
 	}
 
+	# Only errors of nginx itself (e.g. PHP-FPM not available). Error responses of MediaWiki are passed through,
+	# as they contain the request ID of the exception in the log (no `fastcgi_intercept_errors`)
 	error_page 500 502 504 505 /error.html;
-	location = /var/www/html {
-		root /var/www/error_pages;
+	location = /error.html {
+		root /var/www/html;
 		internal;
-		add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
-		add_header Pragma "no-cache";
-		add_header Expires "0";
+		add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0" always;
+		add_header Pragma "no-cache" always;
+		add_header Expires "0" always;
 	}
 
 	location /w {
 		deny all;
+	}
+
+	# WebDAV: Root wiki with token, e.g. /_webdav-0123abcd/Media/File.docx
+	# The token is passed as WEBDAV_TOKEN; the webdav.php entrypoint uses
+	# "/_webdav-<TOKEN>/" as SabreDAV BaseUri, so MS Office keeps the token in all requests
+	location ~ ^###WIKI_BASE_PATH|/###_webdav-(?<webdav_token>[A-Za-z0-9]+)(?:/.*)?$ {
+		include fastcgi.conf;
+		fastcgi_param SCRIPT_FILENAME $document_root###WIKI_BASE_PATH|/###w/extensions/WebDAV/entrypoints/webdav.php;
+		fastcgi_param SCRIPT_NAME ###WIKI_BASE_PATH|/###w/extensions/WebDAV/entrypoints/webdav.php;
+		fastcgi_param WEBDAV_TOKEN $webdav_token;
+		fastcgi_param QUERY_STRING sfr=w&$args;
+		fastcgi_pass unix:/var/run/php/php-fpm.sock;
+	}
+
+	# WebDAV: Farm instance with token, e.g. /<instance>/_webdav-0123abcd/Media/File.docx
+	location ~ ^###WIKI_BASE_PATH|/###(?<webdav_instance>[^/]+)/_webdav-(?<webdav_token>[A-Za-z0-9]+)(?:/.*)?$ {
+		include fastcgi.conf;
+		fastcgi_param SCRIPT_FILENAME $document_root###WIKI_BASE_PATH|/###w/extensions/WebDAV/entrypoints/webdav.php;
+		fastcgi_param SCRIPT_NAME ###WIKI_BASE_PATH|/###w/extensions/WebDAV/entrypoints/webdav.php;
+		fastcgi_param WEBDAV_TOKEN $webdav_token;
+		fastcgi_param QUERY_STRING sfr=$webdav_instance&$args;
+		fastcgi_pass unix:/var/run/php/php-fpm.sock;
+	}
+
+	# WebDAV: Root wiki without token (HTTP Basic Auth / session cookie)
+	location ~ ^###WIKI_BASE_PATH|/###_webdav(?:/.*)?$ {
+		include fastcgi.conf;
+		fastcgi_param SCRIPT_FILENAME $document_root###WIKI_BASE_PATH|/###w/extensions/WebDAV/entrypoints/webdav.php;
+		fastcgi_param SCRIPT_NAME ###WIKI_BASE_PATH|/###w/extensions/WebDAV/entrypoints/webdav.php;
+		fastcgi_param QUERY_STRING sfr=w&$args;
+		fastcgi_pass unix:/var/run/php/php-fpm.sock;
+	}
+
+	# WebDAV: Farm instance without token
+	location ~ ^###WIKI_BASE_PATH|/###(?<webdav_instance>[^/]+)/_webdav(?:/.*)?$ {
+		include fastcgi.conf;
+		fastcgi_param SCRIPT_FILENAME $document_root###WIKI_BASE_PATH|/###w/extensions/WebDAV/entrypoints/webdav.php;
+		fastcgi_param SCRIPT_NAME ###WIKI_BASE_PATH|/###w/extensions/WebDAV/entrypoints/webdav.php;
+		fastcgi_param QUERY_STRING sfr=$webdav_instance&$args;
+		fastcgi_pass unix:/var/run/php/php-fpm.sock;
 	}
 
 	location ~ ^###WIKI_BASE_PATH|/###w/(api|dynamic_file|index|load|opensearch_desc|thumb_handler|thumb|nsfr_thumb)\.php$ {
@@ -111,7 +172,8 @@ server {
 	}
 
 	location ^~ ###WIKI_BASE_PATH|/###robots.txt {
-		alias /data/bluespice/robots.txt;
+		# `WIKI_ROBOTS_TXT_FILE`, or the default of the image, see `start-web`
+		alias ###WIKI_ROBOTS_TXT_FILE###;
 	}
 
 	location ^~ ###WIKI_BASE_PATH|/###_sp {
