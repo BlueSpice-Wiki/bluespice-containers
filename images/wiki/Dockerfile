@@ -1,9 +1,9 @@
 FROM alpine:3 AS builder
 
 # We use SimpleSAMLphp SLIM version to reduce the image size
-ENV SIMPLESAMLPHP_VERSION=2.5.3.1
+ENV SIMPLESAMLPHP_VERSION=2.5.5
 ENV SIMPLESAMLPHP_URL=https://github.com/simplesamlphp/simplesamlphp/releases/download/v${SIMPLESAMLPHP_VERSION}/simplesamlphp-${SIMPLESAMLPHP_VERSION}-slim.tar.gz
-ENV SIMPLESAMLPHP_SHA256=38d81fc60f358b46a58df38617b02f97f57793dcbf8e491c1abcedb6706ffe3c
+ENV SIMPLESAMLPHP_SHA256=98176364b57cfd38b3b8e8e8ee55425a596d4b94cf3421828cb1f6c5a969347d
 
 ENV PARALLELRUNJOBSSERVICE_URL=https://github.com/hallowelt/misc-parallel-runjobs-service/releases/download/2.1.4/parallel-runjobs-service
 ENV PARALLELRUNJOBSSERVICE_SHA256=f918273335bd0161cc18379634ed5220be31277161d9b405129bcdd0b469e38c
