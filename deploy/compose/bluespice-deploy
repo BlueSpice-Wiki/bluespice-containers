@@ -1,5 +1,7 @@
 #!/bin/bash
 
+export BACKUP_ACTION="sleep 1"
+export BACKUP_RESTART="no"
 export TZ=$(readlink /etc/localtime 2>/dev/null | sed 's|.*/zoneinfo/||')
 
 source .env
@@ -17,7 +19,7 @@ case "${EDITION}" in
 		SERVICE_REPOSITORY=bluespice
 		;;
 	sky|sapphire)
-		EXTENDED_TOOLS="${EXTENDED_TOOLS} -f docker-compose.metadatastore.yml"
+		EXTENDED_TOOLS="${EXTENDED_TOOLS} -f docker-compose.metadatastore.yml -f docker-compose.jobqueue.yml"
 		WIKI_IMAGE=docker.bluespice.com/bluespice-galaxy/${EDITION}/galaxy-wiki:${VERSION}
 		SERVICE_REPOSITORY=docker.bluespice.com/bluespice-galaxy
 		;;
@@ -66,6 +68,10 @@ if [ "${LETSENCRYPT}" == "true" ]; then
 	EXTENDED_TOOLS="${EXTENDED_TOOLS} -f docker-compose.proxy-letsencrypt.yml"
 fi
 EXTENDED_TOOLS="${EXTENDED_TOOLS} -f docker-compose.proxy.yml"
+if [ "${RUN_BACKUP}" == "true" ]; then
+	export BACKUP_ACTION="run-backups"
+	export BACKUP_RESTART="always"
+fi
 
 if [ -f docker-compose.override.yml ]; then
        EXTENDED_TOOLS="${EXTENDED_TOOLS} -f docker-compose.override.yml"
@@ -82,6 +88,7 @@ if [ ! -d ${DATADIR}/.secrets ]; then
 		-f docker-compose.persistent-data-services.yml \
 		-f docker-compose.stateless-services.yml \
 		-f docker-compose.collabpads-service.yml \
+		-f docker-compose.mcp-service.yml \
 		${EXTENDED_TOOLS} \
 		up prepare
 	echo "Preparation finished"
@@ -96,5 +103,6 @@ fi
 		-f docker-compose.persistent-data-services.yml \
 		-f docker-compose.stateless-services.yml \
 		-f docker-compose.collabpads-service.yml \
+		-f docker-compose.mcp-service.yml \
 		${EXTENDED_TOOLS} \
 		"$@"

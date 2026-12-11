@@ -1,0 +1,44 @@
+# Shared job queue (Redis/Valkey) of the wiki farm, not part of the `glacier` edition
+services:
+
+  jobqueue:
+    image: ${BLUESPICE_SERVICE_REPOSITORY}/galaxy-keyvaluestore:${VERSION}
+    container_name: ${COMPOSE_PROJECT_NAME:-bluespice}-jobqueue
+    healthcheck:
+      test: valkey-cli ping | grep -q PONG
+      start_period: 5s
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - ${DATADIR}/keyvaluestore:/data
+    restart: ${RESTART_POLICY:-unless-stopped}
+    command: valkey-server /etc/valkey/valkey.conf
+
+  wiki-installer:
+    depends_on:
+      jobqueue:
+        condition: service_healthy
+    environment:
+      JOBQUEUE_HOST: ${JOBQUEUE_HOST:-jobqueue}
+
+  wiki-updater:
+    depends_on:
+      jobqueue:
+        condition: service_healthy
+    environment:
+      JOBQUEUE_HOST: ${JOBQUEUE_HOST:-jobqueue}
+
+  wiki-web:
+    depends_on:
+      jobqueue:
+        condition: service_healthy
+    environment:
+      JOBQUEUE_HOST: ${JOBQUEUE_HOST:-jobqueue}
+
+  wiki-task:
+    depends_on:
+      jobqueue:
+        condition: service_healthy
+    environment:
+      JOBQUEUE_HOST: ${JOBQUEUE_HOST:-jobqueue}
