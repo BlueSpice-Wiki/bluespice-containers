@@ -17,13 +17,15 @@ $GLOBALS['wgDBserver'] = trim( getenv( 'DB_HOST' ) );
 if ( getenv( 'DB_PRIMARY_HOST' ) ) {
 	$GLOBALS['wgDBserver'] = null;
 	$GLOBALS['wgDBservers'] = [
-		'host' => trim( getenv( 'DB_PRIMARY_HOST' ) ),
-		'dbname' => trim( getenv( 'DB_NAME' ) ),
-		'user' => trim( getenv( 'DB_USER' ) ),
-		'password' => trim( getenv( 'DB_PASS' ) ),
-		'type' => $GLOBALS['wgDBtype'],
-		'flags' => DBO_DEFAULT,
-		'load' => 0,
+		[
+			'host' => trim( getenv( 'DB_PRIMARY_HOST' ) ),
+			'dbname' => trim( getenv( 'DB_NAME' ) ),
+			'user' => trim( getenv( 'DB_USER' ) ),
+			'password' => trim( getenv( 'DB_PASS' ) ),
+			'type' => $GLOBALS['wgDBtype'],
+			'flags' => DBO_DEFAULT,
+			'load' => 0,
+		],
 	];
 	$replicaHosts = trim( getenv( 'DB_REPLICA_HOSTS' ) );
 	$replicaHosts = array_filter( array_map( 'trim', explode( ',', $replicaHosts ) ) );
