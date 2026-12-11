@@ -1,7 +1,9 @@
 package com.hallowelt.mediawiki.services.html2pdf;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -19,6 +21,8 @@ import org.jsoup.parser.Parser;
 import org.jsoup.select.Elements;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.info.BuildProperties;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -29,6 +33,7 @@ import com.openhtmltopdf.bidi.support.ICUBidiReorderer;
 import com.openhtmltopdf.bidi.support.ICUBidiSplitter;
 import com.openhtmltopdf.extend.FSCacheEx;
 import com.openhtmltopdf.extend.FSCacheValue;
+import com.openhtmltopdf.mathmlsupport.MathMLDrawer;
 import com.openhtmltopdf.outputdevice.helper.ExternalResourceControlPriority;
 import com.openhtmltopdf.outputdevice.helper.ExternalResourceType;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
@@ -41,6 +46,9 @@ import jakarta.servlet.http.Part;
 
 @RestController
 public class MainController {
+
+	@Autowired(required = false)
+	private BuildProperties buildProperties;
 
 	private File tempPathFile = null;
 
@@ -58,9 +66,8 @@ public class MainController {
 
 	/**
 	 * Persistent font metrics cache shared across all PDF render requests.
-	 * Populated by the static classpath fonts (Base 14 and Noto fallback fonts).
-	 * User-uploaded fonts referenced via CSS {@code @font-face} do not interact
-	 * with this cache and are therefore never stored here.
+	 * Used by the static classpath fonts, fallback fonts, and CSS {@code @font-face}
+	 * fonts. Metrics overrides are applied on lookup before cached metrics are used.
 	 */
 	private final FSCacheEx<String, FSCacheValue> fontMetricsCache = new FSCacheEx<String, FSCacheValue>() {
 		private final ConcurrentHashMap<String, FSCacheValue> store = new ConcurrentHashMap<>();
@@ -98,6 +105,10 @@ public class MainController {
 	};
 
 	private static final Logger logger = LoggerFactory.getLogger(MainController.class);
+
+	/** sRGB ICC profile shipped with the JDK, embedded as the PDF/A OutputIntent. */
+	private static final byte[] SRGB_ICC_PROFILE =
+		java.awt.color.ICC_Profile.getInstance(java.awt.color.ColorSpace.CS_sRGB).getData();
 
 	/**
 	 * Matches either a complete CSS {@code @font-face} block (group 1) or a
@@ -159,7 +170,33 @@ public class MainController {
 		Pattern.CASE_INSENSITIVE
 	);
 
+	private static final String MATHML_NAMESPACE = "http://www.w3.org/1998/Math/MathML";
+
+	/**
+	 * Maps Extension:Math's column alignment CSS classes to MathML {@code columnalign} values.
+	 */
+	private static final java.util.Set<String> MATHML_SEPARATED_ELEMENTS = java.util.Set.of("mtable", "mtr", "mtd");
+
+	private static final Map<String, String> MATHML_COLUMN_ALIGN = Map.of(
+		"mwe-math-columnalign-l", "left",
+		"mwe-math-columnalign-c", "center",
+		"mwe-math-columnalign-r", "right"
+	);
+
+	/**
+	 * Font families for MathML elements. The MathML drawer loads all fonts of
+	 * the listed families, so the (large) fallback font chain is deliberately
+	 * not appended here.
+	 */
+	private static final String MATH_CSS = "math{font-family:'" + BaseFontMapping.MATH_FONT_FAMILY + "','"
+		+ BaseFontMapping.MATH_TEXT_FONT_FAMILY + "','"
+		+ BaseFontMapping.MATH_TEXT_FONT_FAMILY + "-Italic','"
+		+ BaseFontMapping.MATH_TEXT_FONT_FAMILY + "-Bold','"
+		+ BaseFontMapping.MATH_TEXT_FONT_FAMILY + "-BoldItalic'}";
+
 	public MainController() {
+		org.apache.batik.util.ParsedURL.registerHandler(new SvgDataProtocolHandler());
+		org.apache.batik.ext.awt.image.spi.ImageTagRegistry.getRegistry().register(new GifImageRegistryEntry());
 		String tempPath = System.getProperty("html2pdf.temp.dir");
 		if (tempPath == null) {
 			tempPath = System.getenv("HTML2PDF_TEMP_DIR");
@@ -187,8 +224,34 @@ public class MainController {
 		Map<String, Object> response = new HashMap<>();
 		response.put("success", true);
 		response.put("msg", "Service is running");
-		response.put( "version", "2.2.3");
+		response.put("version", getServiceVersion());
+		response.put("buildId", getBuildId());
+		response.put("buildTime", getBuildTime());
 		return response;
+	}
+
+	private String getServiceVersion() {
+		return buildProperties != null ? buildProperties.getVersion() : "development";
+	}
+
+	private String getBuildId() {
+		String id = buildProperties != null ? buildProperties.get("id") : null;
+		return id != null ? id : "unversioned";
+	}
+
+	private String getBuildTime() {
+		return buildProperties != null && buildProperties.getTime() != null
+				? buildProperties.getTime().toString() : "unknown";
+	}
+
+	private String getPdfProducer() {
+		return "Html2PDF " + getServiceVersion() + "; build=" + getBuildId() + "; built=" + getBuildTime();
+	}
+
+	private void setBuildHeaders(HttpServletResponse response) {
+		response.setHeader("X-Html2PDF-Version", getServiceVersion());
+		response.setHeader("X-Html2PDF-Build-Id", getBuildId());
+		response.setHeader("X-Html2PDF-Build-Time", getBuildTime());
 	}
 
 	// Returns application/pdf
@@ -198,60 +261,128 @@ public class MainController {
 			@RequestParam("documentToken") String documentToken,
 			@RequestParam(name = "debug", required = false, defaultValue = "false") boolean debug,
 			HttpServletResponse response) {
+		setBuildHeaders(response);
 		logger.info(String.format(
-				"Start creating PDF for (%s/%s)", wikiId, documentToken));
+				"Start creating PDF for (%s/%s), %s", wikiId, documentToken, getPdfProducer()));
 
+		File renderedFile = null;
 		try {
 			File wikiIdPath = new File(tempPathFile, wikiId);
 			File basePathFile = new File(wikiIdPath, documentToken);
 			File documentFile = new File(basePathFile, documentToken + ".html");
 
-			PdfRendererBuilder builder = new PdfRendererBuilder();
-
-			builder.useCacheStore(CacheStore.PDF_FONT_METRICS, fontMetricsCache);
-
-			BaseFontMapping.registerFonts(builder);
-			fallbackFontMapping.registerFallbackFonts(builder);
-
-			builder.useFastMode();
-			builder.usePdfUaAccessibility(true);
-			builder.usePdfAConformance(PdfRendererBuilder.PdfAConformance.PDFA_3_U);
-			builder.useUnicodeBidiSplitter(new ICUBidiSplitter.ICUBidiSplitterFactory());
-			builder.useUnicodeBidiReorderer(new ICUBidiReorderer());
-			builder.defaultTextDirection(PdfRendererBuilder.TextDirection.LTR);
-			builder.useSVGDrawer(new BatikSVGDrawer(BatikSVGDrawer.SvgScriptMode.SECURE, java.util.Set.of("data")));
-			builder.useExternalResourceAccessControl(
-				(uri, type) -> {
-					return this.allowFileEmbed(uri, type);
-				},
-				ExternalResourceControlPriority.RUN_AFTER_RESOLVING_URI);
-			builder.useExternalResourceAccessControl(
-				(uri, type) -> {
-					return this.allowFileEmbed(uri, type);
-				},
-				ExternalResourceControlPriority.RUN_BEFORE_RESOLVING_URI);
-
 			logger.info("Document File: " + documentFile.getAbsolutePath());
-			Document doc = html5ParseDocument(documentFile);
-			builder.withW3cDocument(doc, documentFile.toURI().toASCIIString());
-
-			logger.debug("Start building PDF");
-			builder.toStream(response.getOutputStream());
-			builder.run();
-			logger.debug("Done building PDF");
+			try {
+				renderedFile = render(documentFile, true);
+			} catch (Exception e) {
+				logger.warn(String.format(
+					"Error creating accessible PDF for (%s/%s), retrying without PDF/UA accessibility",
+					wikiId, documentToken), e);
+				renderedFile = render(documentFile, false);
+			}
 
 			response.setContentType("application/pdf");
 			response.setHeader("Content-Disposition", "attachment; filename=\"" + documentToken + ".pdf\"");
 			response.setHeader("Cache-Control", "no-cache");
 			response.setHeader("Pragma", "no-cache");
 			response.setHeader("Expires", "0");
+			response.setContentLengthLong(renderedFile.length());
+			Files.copy(renderedFile.toPath(), response.getOutputStream());
 
 			if (!debug) {
 				deleteDirectory(basePathFile);
 			}
 		} catch (Exception e) {
 			logger.error("Error creating PDF", e);
+			if (!response.isCommitted()) {
+				try {
+					response.reset();
+					setBuildHeaders(response);
+					response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "PDF rendering failed.");
+				} catch (IOException responseError) {
+					logger.error("Could not send PDF rendering error response", responseError);
+				}
+			}
+		} finally {
+			if (renderedFile != null) {
+				try {
+					Files.deleteIfExists(renderedFile.toPath());
+				} catch (IOException cleanupError) {
+					logger.warn("Could not remove temporary PDF", cleanupError);
+				}
+			}
 		}
+	}
+
+	private File render(File documentFile, boolean accessible) throws Exception {
+		PdfRendererBuilder builder = new PdfRendererBuilder();
+		builder.withProducer(getPdfProducer());
+
+		builder.useCacheStore(CacheStore.PDF_FONT_METRICS, fontMetricsCache);
+
+		BaseFontMapping.registerFonts(builder);
+		fallbackFontMapping.registerFallbackFonts(builder);
+
+		builder.useFastMode();
+		if (accessible) {
+			builder.usePdfUaAccessibility(true);
+		}
+		builder.usePdfAConformance(PdfRendererBuilder.PdfAConformance.PDFA_3_U);
+		// PDF/A requires an OutputIntent; without it every DeviceRGB colour fails validation
+		builder.useColorProfile(SRGB_ICC_PROFILE);
+		builder.useUnicodeBidiSplitter(new ICUBidiSplitter.ICUBidiSplitterFactory());
+		builder.useUnicodeBidiReorderer(new ICUBidiReorderer());
+		builder.defaultTextDirection(PdfRendererBuilder.TextDirection.LTR);
+		builder.useSVGDrawer(new BatikSVGDrawer(BatikSVGDrawer.SvgScriptMode.SECURE, java.util.Collections.singleton("data")));
+		builder.useMathMLDrawer(new MathMLDrawer());
+		builder.useExternalResourceAccessControl(
+			(uri, type) -> {
+				return this.allowFileEmbed(uri, type);
+			},
+			ExternalResourceControlPriority.RUN_AFTER_RESOLVING_URI);
+		builder.useExternalResourceAccessControl(
+			(uri, type) -> {
+				return this.allowFileEmbed(uri, type);
+			},
+			ExternalResourceControlPriority.RUN_BEFORE_RESOLVING_URI);
+
+		Document doc = html5ParseDocument(documentFile);
+		builder.withW3cDocument(doc, documentFile.toURI().toASCIIString());
+
+		logger.debug("Start building PDF");
+		File renderedFile = File.createTempFile("render-", ".pdf", tempPathFile);
+		try (FileOutputStream output = new FileOutputStream(renderedFile)) {
+			builder.toStream(output);
+			builder.run();
+		} catch (Exception e) {
+			Files.deleteIfExists(renderedFile.toPath());
+			throw e;
+		}
+		logger.debug("Done building PDF");
+
+		if (accessible && hasFileAttachments(doc)) {
+			try {
+				PdfAccessibilityPostProcessor.process(renderedFile);
+			} catch (Exception e) {
+				Files.deleteIfExists(renderedFile.toPath());
+				throw e;
+			}
+		}
+		return renderedFile;
+	}
+
+	/**
+	 * openhtmltopdf renders {@code <a download>} as FileAttachment annotations, which need
+	 * PDF/UA post-processing. Other documents skip it, so large PDFs are not rewritten needlessly.
+	 */
+	private static boolean hasFileAttachments(Document doc) {
+		org.w3c.dom.NodeList links = doc.getElementsByTagName("a");
+		for (int i = 0; i < links.getLength(); i++) {
+			if (((org.w3c.dom.Element) links.item(i)).hasAttribute("download")) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private Document html5ParseDocument(File htmlFile) throws IOException {
@@ -276,46 +407,7 @@ public class MainController {
 				continue;
 			}
 
-			String mimeType = "application/octet-stream";
-			if (href.endsWith(".pdf")) {
-				mimeType = "application/pdf";
-			} else if (href.endsWith(".html")) {
-				mimeType = "text/html";
-			} else if (href.endsWith(".png")) {
-				mimeType = "image/png";
-			} else if (href.endsWith(".jpg") || href.endsWith(".jpeg")) {
-				mimeType = "image/jpeg";
-			} else if (href.endsWith(".gif")) {
-				mimeType = "image/gif";
-			} else if (href.endsWith(".svg")) {
-				mimeType = "image/svg+xml";
-			} else if (href.endsWith(".css")) {
-				mimeType = "text/css";
-			} else if (href.endsWith(".js")) {
-				mimeType = "application/javascript";
-			} else if (href.endsWith(".json")) {
-				mimeType = "application/json";
-			} else if (href.endsWith(".xml")) {
-				mimeType = "application/xml";
-			} else if (href.endsWith(".txt")) {
-				mimeType = "text/plain";
-			} else if (href.endsWith(".zip")) {
-				mimeType = "application/zip";
-			}
-			// MICROSOFT OFFICE FILES
-			else if (href.endsWith(".doc")) {
-				mimeType = "application/msword";
-			} else if (href.endsWith(".docx")) {
-				mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-			} else if (href.endsWith(".xls")) {
-				mimeType = "application/vnd.ms-excel";
-			} else if (href.endsWith(".xlsx")) {
-				mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-			} else if (href.endsWith(".ppt")) {
-				mimeType = "application/vnd.ms-powerpoint";
-			} else if (href.endsWith(".pptx")) {
-				mimeType = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-			}
+			String mimeType = guessMimeType(href);
 
 			String fileName = href.substring(href.lastIndexOf('/') + 1);
 			embed.attr("download", fileName);
@@ -326,7 +418,62 @@ public class MainController {
 			logger.debug("Modified Element: " + embed.toString());
 		}
 
+		// Plain `<a download>` links need the same metadata for PDF/A-3: an AFRelationship
+		// (veraPDF 6.8-3/6.8-4) and a MIME type for the embedded file stream.
+		for (org.jsoup.nodes.Element link : doc.select("a[download]")) {
+			if (!link.hasAttr("relationship")) {
+				link.attr("relationship", "Unspecified");
+			}
+			if (!link.hasAttr("data-content-type")) {
+				link.attr("data-content-type", guessMimeType(link.attr("href")));
+			}
+		}
+
 		return new W3CDom().fromJsoup(doc);
+	}
+
+	private static String guessMimeType(String href) {
+		href = href.toLowerCase();
+		if (href.endsWith(".pdf")) {
+			return "application/pdf";
+		} else if (href.endsWith(".html")) {
+			return "text/html";
+		} else if (href.endsWith(".png")) {
+			return "image/png";
+		} else if (href.endsWith(".jpg") || href.endsWith(".jpeg")) {
+			return "image/jpeg";
+		} else if (href.endsWith(".gif")) {
+			return "image/gif";
+		} else if (href.endsWith(".svg")) {
+			return "image/svg+xml";
+		} else if (href.endsWith(".css")) {
+			return "text/css";
+		} else if (href.endsWith(".js")) {
+			return "application/javascript";
+		} else if (href.endsWith(".json")) {
+			return "application/json";
+		} else if (href.endsWith(".xml")) {
+			return "application/xml";
+		} else if (href.endsWith(".txt")) {
+			return "text/plain";
+		} else if (href.endsWith(".zip")) {
+			return "application/zip";
+		}
+		// MICROSOFT OFFICE FILES
+		else if (href.endsWith(".doc")) {
+			return "application/msword";
+		} else if (href.endsWith(".docx")) {
+			return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+		} else if (href.endsWith(".xls")) {
+			return "application/vnd.ms-excel";
+		} else if (href.endsWith(".xlsx")) {
+			return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+		} else if (href.endsWith(".ppt")) {
+			return "application/vnd.ms-powerpoint";
+		} else if (href.endsWith(".pptx")) {
+			return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+		}
+		return "application/octet-stream";
 	}
 
 	private boolean allowFileEmbed(String uri, ExternalResourceType type) {
@@ -448,7 +595,183 @@ public class MainController {
 			}
 		}
 
-		doc.select("head").prepend("<style>" + baseFontFaceCSS + "html{font-family:serif-fallback," + fallbackFontMapping.getFontFamilyNames() + "}</style>");
+		normalizeMathML(doc);
+
+		// openhtmltopdf's built-in UA stylesheet sets generic families on these elements; override them
+		String noto = fallbackFontMapping.getFontFamilyNames();
+		doc.select("head").prepend("<style>" + baseFontFaceCSS + "html{font-family:serif-fallback," + noto + "}"
+			+ "pre,tt,code,kbd,samp{font-family:monospace-fallback," + noto + "}"
+			+ "button,textarea,input,select{font-family:sans-serif-fallback," + noto + "}"
+			+ MATH_CSS + "</style>");
+	}
+
+	/**
+	 * Prepares MathML (as emitted by MediaWiki's Extension:Math) for rendering
+	 * by the MathML drawer.
+	 *
+	 * <ul>
+	 *   <li>Serializing HTML with PHP's {@code DOMDocument::saveXML} (as done by
+	 *       Extension:PDFCreator) turns {@code <math xmlns="…MathML">} into
+	 *       {@code <default:math>} and hoists an {@code xmlns:default}
+	 *       declaration to an ancestor. The renderer only recognizes un-prefixed
+	 *       {@code <math>} elements, so all elements bound to the MathML
+	 *       namespace by a prefix are renamed to their local name.</li>
+	 *   <li>Legacy "mathml" mode output (rendered by Mathoid) hides the MathML
+	 *       inside {@code .mwe-math-mathml-a11y} and displays a fallback image
+	 *       from {@code Special:MathShowImage}. That image is not available any
+	 *       more once Mathoid is gone (e.g. from stale parser cache entries), so
+	 *       the MathML is shown and the fallback image removed.</li>
+	 * </ul>
+	 *
+	 * @param doc The document to normalize.
+	 */
+	private void normalizeMathML(org.jsoup.nodes.Document doc) {
+		for (org.jsoup.nodes.Element el : doc.getAllElements()) {
+			String tagName = el.tagName();
+			int colon = tagName.indexOf(':');
+			if (colon < 0) {
+				continue;
+			}
+			String prefix = tagName.substring(0, colon);
+			if (!MATHML_NAMESPACE.equals(resolveNamespacePrefix(el, prefix))) {
+				continue;
+			}
+			el.tagName(tagName.substring(colon + 1), MATHML_NAMESPACE);
+			if (el.tagName().equals("math")) {
+				el.attr("xmlns", MATHML_NAMESPACE);
+			}
+		}
+		// Drop now unused prefix declarations, so they do not end up in the W3C DOM
+		for (org.jsoup.nodes.Element el : doc.getAllElements()) {
+			List<String> unused = new ArrayList<>();
+			for (org.jsoup.nodes.Attribute attr : el.attributes()) {
+				if (attr.getKey().startsWith("xmlns:") && MATHML_NAMESPACE.equals(attr.getValue())) {
+					unused.add(attr.getKey());
+				}
+			}
+			unused.forEach(el::removeAttr);
+		}
+
+		// "native" mode uses CSS classes instead of the `columnalign` attribute, as MathML Core lacks it
+		for (org.jsoup.nodes.Element cell : doc.select("mtd[class~=mwe-math-columnalign-]:not([columnalign])")) {
+			for (String className : cell.classNames()) {
+				String align = MATHML_COLUMN_ALIGN.get(className);
+				if (align != null) {
+					cell.attr("columnalign", align);
+					break;
+				}
+			}
+		}
+
+		// The renderer stretches a bare solidus to the height of its container
+		for (org.jsoup.nodes.Element operator : doc.select("mo:not([stretchy])")) {
+			if (operator.text().trim().equals("/")) {
+				operator.attr("stretchy", "false");
+			}
+		}
+
+		// mhchem (`<chem>`) uses zero-width phantoms as invisible bases for sub- and superscripts. The
+		// renderer ignores the size attributes of `<mpadded>`, which would result in visible gaps.
+		for (org.jsoup.nodes.Element padded : doc.select("mpadded[width=0]")) {
+			if (padded.childrenSize() == 1 && padded.child(0).tagName().equals("mphantom")) {
+				padded.replaceWith(new org.jsoup.nodes.Element("mrow", MATHML_NAMESPACE));
+			}
+		}
+		// The renderer puts subscript and superscript side by side, unless they share the same base
+		for (org.jsoup.nodes.Element sub : doc.select("msub")) {
+			org.jsoup.nodes.Element sup = sub.nextElementSibling();
+			if (sup == null || !sup.tagName().equals("msup") || sub.childrenSize() != 2 || sup.childrenSize() != 2
+					|| !isEmptyMathML(sub.child(0)) || !isEmptyMathML(sup.child(0))) {
+				continue;
+			}
+			org.jsoup.nodes.Element subsup = new org.jsoup.nodes.Element("msubsup", MATHML_NAMESPACE);
+			subsup.appendChild(new org.jsoup.nodes.Element("mrow", MATHML_NAMESPACE));
+			subsup.appendChild(sub.child(1));
+			subsup.appendChild(sup.child(1));
+			sup.remove();
+			sub.replaceWith(subsup);
+		}
+		// ... and positions scripts relative to the height of their base. The phantom base stands for the
+		// preceding element, so it gets used as actual base.
+		for (org.jsoup.nodes.Element script : doc.select("msub, msup, msubsup")) {
+			org.jsoup.nodes.Element previous = script.previousElementSibling();
+			if (previous != null && script.childrenSize() > 1 && isEmptyMathML(script.child(0))) {
+				script.child(0).replaceWith(previous);
+			}
+		}
+
+		for (org.jsoup.nodes.Element wrapper : doc.select("span.mwe-math-element")) {
+			Elements a11y = wrapper.select("> .mwe-math-mathml-a11y");
+			if (a11y.isEmpty() || a11y.select("math").isEmpty()) {
+				continue;
+			}
+			wrapper.select("> img.mwe-math-fallback-image-inline, > img.mwe-math-fallback-image-display").remove();
+			for (org.jsoup.nodes.Element el : a11y) {
+				el.removeAttr("style");
+			}
+		}
+
+		// Formulas are drawn as graphics; PDF/UA requires an alternate text for them, which is taken
+		// from the `alt` attribute. Legacy "mathml" mode provides a spoken description in `alttext`,
+		// "native" mode provides nothing, so we fall back to the plain text of the formula.
+		for (org.jsoup.nodes.Element math : doc.select("math:not([alt])")) {
+			String alt = math.attr("alttext").trim();
+			if (alt.isEmpty()) {
+				alt = getMathMLPlainText(math);
+			}
+			if (!alt.isEmpty()) {
+				math.attr("alt", alt);
+			}
+		}
+	}
+
+	/**
+	 * Concatenates the text of a MathML element, separating table cells and rows
+	 * (e.g. of {@code \begin{cases}}) by spaces.
+	 */
+	private static String getMathMLPlainText(org.jsoup.nodes.Element math) {
+		StringBuilder text = new StringBuilder();
+		math.traverse(new org.jsoup.select.NodeVisitor() {
+			@Override
+			public void head(org.jsoup.nodes.Node node, int depth) {
+				if (node instanceof org.jsoup.nodes.TextNode textNode) {
+					text.append(textNode.getWholeText());
+				} else if (MATHML_SEPARATED_ELEMENTS.contains(node.nodeName())) {
+					text.append(' ');
+				}
+			}
+
+			@Override
+			public void tail(org.jsoup.nodes.Node node, int depth) {
+				if (MATHML_SEPARATED_ELEMENTS.contains(node.nodeName())) {
+					text.append(' ');
+				}
+			}
+		});
+		return text.toString().replace('\u00A0', ' ').replaceAll("\\s+", " ").trim();
+	}
+
+	/**
+	 * Whether a MathML element consists of nothing but (nested) empty {@code <mrow>}s.
+	 */
+	private static boolean isEmptyMathML(org.jsoup.nodes.Element el) {
+		return el.text().isBlank() && el.select("*:not(mrow)").isEmpty();
+	}
+
+	/**
+	 * Resolves an XML namespace prefix by walking up the ancestors of
+	 * {@code el}.
+	 *
+	 * @return the namespace URI, or {@code null} if the prefix is not declared
+	 */
+	private static String resolveNamespacePrefix(org.jsoup.nodes.Element el, String prefix) {
+		String key = "xmlns:" + prefix;
+		for (org.jsoup.nodes.Element current = el; current != null; current = current.parent()) {
+			if (current.hasAttr(key)) {
+				return current.attr(key);
+			}
+		}
+		return null;
 	}
 
 	/**
