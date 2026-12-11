@@ -168,5 +168,6 @@ RUN mkdir -p /image && echo "${BUILDINFO:--}" > /image/BUILDINFO
 WORKDIR /app
 USER bluespice
 EXPOSE 9090
+# hadolint ignore=DL3025
 HEALTHCHECK --interval=30s --timeout=5s CMD probe-liveness
 ENTRYPOINT ["/app/bin/entrypoint"]

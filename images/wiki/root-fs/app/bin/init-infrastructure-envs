@@ -56,10 +56,10 @@ declare -A values=(
 	[INTERNAL_ENABLE_FARM_SHARED_RESOURCES]=false
 	# Maximum number of farm instances (sub-wikis). Empty or 0 means unlimited.
 	# Usually set by a build arg, e.g. `--build-arg INTERNAL_FARM_INSTANCE_LIMIT=30`
-	[INTERNAL_FARM_INSTANCE_LIMIT]=
+	[INTERNAL_FARM_INSTANCE_LIMIT]=""
 	# Fixed maximum number of active users (BlueSpiceDistributionConnector), e.g. for GLACIER.
 	# Empty or 0 means no fixed limit, the limit is then derived from the subscription key (e.g. SKY, SAPPHIRE).
-	[INTERNAL_USER_LIMIT]=
+	[INTERNAL_USER_LIMIT]=""
 	[INTERNAL_BOOTSTRAPER]=/app/conf/StandardBootstrapper.php
 )
 
