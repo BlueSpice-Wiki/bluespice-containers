@@ -1,0 +1,6 @@
+failure-threshold: warning
+ignored:
+  # `ADD` is used intentionally for remote URLs and git refs (with `--checksum` where possible)
+  - DL3020
+  # Packages come from the rolling `alpine:3` base; pinning exact versions would break with every Alpine update
+  - DL3018
