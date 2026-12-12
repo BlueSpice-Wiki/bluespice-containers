@@ -72,7 +72,8 @@ x-common-dev: &common-dev
       ADD https://github.com/wikimedia/mediawiki-extensions-SimpleSAMLphp.git#REL1_43 /build/ssp
       FROM ${BLUESPICE_WIKI_IMAGE} AS bluespice-dev
       USER root
-      RUN apk add curl php84-xdebug ripgrep
+      RUN apk add curl ripgrep \
+        && apk add php84-xdebug
       COPY --from=composer:2 /usr/bin/composer /app/bin/composer
       COPY --from=builder /build/ssp/_simplesamlphp /app/simplesamlphp
       RUN chown -R bluespice:0 /app/simplesamlphp/public && chmod -R g=u /app/simplesamlphp/public
