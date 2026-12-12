@@ -117,10 +117,8 @@ services:
   #     no_cache: true
   wiki-installer:
     <<: *common-dev
-    restart: no
   wiki-updater:
     <<: *common-dev
-    restart: no
   wiki-web:
     <<: *common-dev
     restart: no
