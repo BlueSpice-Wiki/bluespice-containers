@@ -168,7 +168,9 @@ build_docker_images() {
                 docker rmi "$(cat "$temp_file")" 2>/dev/null && \
                 rm -f "$temp_file"
             else
-                docker build -t "bluespice/$image_name:$IMAGES_VERSION_TAG" $SECRET_ARGS $BUILD_ARGS "$dir"
+                local prefix=""
+                [[ "$IMAGES_VERSION_TAG" == *galaxy* ]] && prefix="galaxy-"
+                docker build -t "bluespice/$prefix$image_name:$IMAGES_VERSION_TAG" $SECRET_ARGS $BUILD_ARGS "$dir"
             fi
         fi
     done
@@ -187,20 +189,18 @@ generate_dev_env() {
         echo ""
         cat "$sample"
         echo ""
-        [[ "$version_tag" == *galaxy* ]] && echo "EDITION=galaxy"
         echo "VERSION=$version_tag"
-        echo 'BLUESPICE_WIKI_IMAGE=bluespice/wiki:$VERSION'
+        [[ "$version_tag" == *galaxy* ]] && echo 'BLUESPICE_WIKI_IMAGE=bluespice/galaxy-wiki:$VERSION'
+        echo "BLUESPICE_SERVICE_REPOSITORY=bluespice"
         echo "SMTP_HOST=dev-mailhog"
         echo "SMTP_PORT=1025"
         echo "WIKI_LOG_LEVEL=debug"
+        echo "RUN_BACKUP=false"
+        echo "FILE_BACKUP=false"
     } > "$dst"
     echo "Created $dst"
     echo "Please continue editing $dst to finish your setup:"
-    if [[ "$version_tag" == *galaxy* ]]; then
-        echo "Fill in your wanted CODEDIR, DATADIR and DB_USER and DB_PASS (EDITION is already set to galaxy)"
-    else
-        echo "Fill in your wanted CODEDIR, DATADIR and EDITION, DB_USER and DB_PASS"
-    fi
+    echo "Fill in your wanted CODEDIR, DATADIR and EDITION, DB_USER and DB_PASS"
 }
 
 backup_file_append() {
