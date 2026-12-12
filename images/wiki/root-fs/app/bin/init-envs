@@ -10,7 +10,9 @@ export BACKUP_HOUR=${BACKUP_HOUR:-1}
 
 # Cache service defaults
 export CACHE_HOST=${CACHE_HOST:-cache}
-export CACHE_PORT=${CACHE_PORT:-11211}
+# CACHE_PORT has no default here, as it depends on CACHE_TYPE (memcached: 11211, redis/valkey: 6379).
+# It is set in `/app/conf/LocalSettings.d/Common.Cache.pre.php`
+export CACHE_PORT=${CACHE_PORT:-}
 
 # Chat defaults
 export CHAT_HOST=${CHAT_HOST:-chat}
@@ -22,6 +24,8 @@ export DB_HOST=${DB_HOST:-database}
 export DB_NAME=${DB_NAME:-bluespice}
 # DB_PASS is mandatory and has no default value
 export DB_PREFIX=${DB_PREFIX:-}
+export DB_PRIMARY_HOST=${DB_PRIMARY_HOST:-}
+export DB_REPLICA_HOSTS=${DB_REPLICA_HOSTS:-}
 export DB_ROOT_PASS=${DB_ROOT_PASS:-}
 export DB_ROOT_USER=${DB_ROOT_USER:-}
 export DB_TYPE=${DB_TYPE:-mysql}

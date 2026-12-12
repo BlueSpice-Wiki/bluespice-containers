@@ -16,6 +16,34 @@ $GLOBALS['wgEmergencyContact'] = trim( getenv( 'WIKI_EMERGENCYCONTACT' ) );
 $GLOBALS['wgPasswordSender'] = trim( getenv( 'WIKI_PASSWORDSENDER' ) );
 $GLOBALS['wgDBtype'] = trim( getenv( 'DB_TYPE' ) );
 $GLOBALS['wgDBserver'] = trim( getenv( 'DB_HOST' ) );
+if ( getenv( 'DB_PRIMARY_HOST' ) ) {
+	$GLOBALS['wgDBserver'] = null;
+	$GLOBALS['wgDBservers'] = [
+		[
+			'host' => trim( getenv( 'DB_PRIMARY_HOST' ) ),
+			'dbname' => trim( getenv( 'DB_NAME' ) ),
+			'user' => trim( getenv( 'DB_USER' ) ),
+			'password' => trim( getenv( 'DB_PASS' ) ),
+			'type' => $GLOBALS['wgDBtype'],
+			'flags' => DBO_DEFAULT,
+			'load' => 0,
+		],
+	];
+	$replicaHosts = trim( getenv( 'DB_REPLICA_HOSTS' ) );
+	$replicaHosts = array_filter( array_map( 'trim', explode( ',', $replicaHosts ) ) );
+	foreach ( $replicaHosts as $replicaHost ) {
+		$GLOBALS['wgDBservers'][] = [
+			'host' => $replicaHost,
+			'dbname' => trim( getenv( 'DB_NAME' ) ),
+			'user' => trim( getenv( 'DB_USER' ) ),
+			'password' => trim( getenv( 'DB_PASS' ) ),
+			'type' => $GLOBALS['wgDBtype'],
+			'flags' => DBO_DEFAULT,
+			'load' => 1,
+		];
+	}
+	unset( $replicaHosts );
+}
 $GLOBALS['wgDBname'] = trim( getenv( 'DB_NAME' ) );
 $GLOBALS['wgDBuser'] = trim( getenv( 'DB_USER' ) );
 $GLOBALS['wgDBpassword'] = trim(  getenv( 'DB_PASS' ) );
@@ -50,6 +78,9 @@ if ( getenv( 'CACHE_HOST' ) !== '-' ) {
 	unset( $cachePort );
 }
 $GLOBALS['wgMessageCacheType'] = CACHE_ACCEL;
+// Compression is done by nginx (`gzip` in `/etc/nginx/nginx.conf`), not by `MediaWiki\Output\OutputHandler`.
+// Uncompressed output also allows MediaWiki to send a correct `Content-Length` to nginx
+$GLOBALS['wgDisableOutputCompression'] = true;
 $GLOBALS['wgLocalisationCacheConf']['store'] = 'array';
 $GLOBALS['wgLocalisationCacheConf']['storeDirectory'] = "/tmp/cache/l10n";
 $GLOBALS['wgEnableUploads'] = true;
