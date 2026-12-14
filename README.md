@@ -19,6 +19,7 @@ Set `EDITION` in `.env`. Each edition has its own wiki image, the service images
 | MCP server (WikiMCPTools, `<wiki>/_mcp/`) | ✅ | ✅ | ✅         |
 | Antivirus (`ANTIVIRUS`)        | optional  | optional | optional |
 | Let's Encrypt (`LETSENCRYPT`)  | optional  | optional | optional |
+| Frontend cache (`FRONTENDCACHE`) | optional | optional | optional |
 | Chat (`CHAT`)                  | –         | optional | optional |
 | AI (`AI`, requires `CHAT`)     | –         | optional | optional |
 
@@ -54,6 +55,8 @@ To load all images of all editions from a registry with the layout `<registry>/<
 | `COMPOSE_PROJECT_NAME`       | `bluespice`    | use an alternate-docker-compose-name                 | Yes      |
 | `ANTIVIRUS`                  | `false`        | enables ClamAV antivirus service                     | Yes      |
 | `LETSENCRYPT`                | `false`        | enables LetsEcrpyt cert renew                        | Yes      |
+| `FRONTENDCACHE`              | `false`        | enables the Varnish frontend cache for ResourceLoader and static files. When switching it off again, remove the container: `docker rm -f bluespice-frontendcache` | No |
+| `FRONTENDCACHE_IMAGE`        | `bluespice/frontendcache:latest` | image of the frontend cache | No |
 | `ADMIN_MAIL`                 | none           | contact e-mail for LetsEncrypt certificates          | No, if `LETSENCRYPT` is `true` |
 | `TZ`                         | `UTC`          | Timezone for BlueSpice and container system time     | Yes      |
 | `RESTART_POLICY`             | `unless-stopped` | restart policy of the long-running services        | Yes      |
