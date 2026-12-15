@@ -4,10 +4,10 @@ configs:
     content: |
       ;;; Xdebug configs (uncomment the next line to enable)
       ;zend_extension=xdebug
-      ;xdebug.mode=debug,coverage,develop
+      ;xdebug.mode=debug,develop
       ;;; Be careful when using profile mode, as it generates
       ;;; many /tmp/cachegrind.out.xxx files endlessly
-      xdebug.start_with_request=yes
+      xdebug.start_with_request=trigger
       xdebug.log=/data/bluespice/logs/xdebug.log
       xdebug.log_level=0
       xdebug.output_dir=/data/bluespice/cache
@@ -44,11 +44,6 @@ x-common-dev: &common-dev
   # image: docker.bluespice.com/bluespice-qa/wiki:latest
   volumes:
     - ${CODEDIR}:/app/bluespice/w/
-  configs:
-    - source: 50_xdebug_ini
-      target: /etc/php84/conf.d/50-xdebug.ini
-    - source: 99_dev_overrides_ini
-      target: /etc/php84/conf.d/99-dev-overrides.ini
   extra_hosts:
     - "host.docker.internal:host-gateway"
   environment:
@@ -116,9 +111,19 @@ services:
     <<: *common-dev
   wiki-web:
     <<: *common-dev
+    configs:
+      - source: 50_xdebug_ini
+        target: /etc/php84/conf.d/50-xdebug.ini
+      - source: 99_dev_overrides_ini
+        target: /etc/php84/conf.d/99-dev-overrides.ini
     restart: no
   wiki-task:
     <<: *common-dev
+    configs:
+      - source: 50_xdebug_ini
+        target: /etc/php84/conf.d/50-xdebug.ini
+      - source: 99_dev_overrides_ini
+        target: /etc/php84/conf.d/99-dev-overrides.ini
     restart: no
   wire:
     restart: no
