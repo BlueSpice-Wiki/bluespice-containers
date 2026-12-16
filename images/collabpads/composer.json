@@ -9,18 +9,23 @@
 		}
 	},
 	"require": {
+		"php": ">=8.1",
+		"ext-json": "*",
+		"ext-mbstring": "*",
+		"ext-pdo": "*",
 		"composer/installers": "~1.0|~2",
-		"cboden/ratchet": "^0.4",
-		"guzzlehttp/guzzle": "^7",
-		"mongodb/mongodb": ">=1.13",
-		"monolog/monolog": "^2"
+		"cboden/ratchet": "^0.4.4",
+		"react/http": "^1.10",
+		"monolog/monolog": "^2 || ^3",
+		"psr/log": "^1 || ^2 || ^3"
 	},
 	"require-dev": {
-		"mediawiki/mediawiki-codesniffer": "51.0.1",
-		"mediawiki/mediawiki-phan-config": "0.14.0",
-		"mediawiki/minus-x": "1.1.3",
+		"mediawiki/mediawiki-codesniffer": "52.0.0",
+		"mediawiki/mediawiki-phan-config": "0.20.0",
+		"mediawiki/minus-x": "2.0.1",
 		"php-parallel-lint/php-console-highlighter": "1.0.0",
-		"php-parallel-lint/php-parallel-lint": "1.4.0"
+		"php-parallel-lint/php-parallel-lint": "1.4.0",
+		"phpunit/phpunit": "^9.6"
 	},
 	"scripts": {
 		"test": [
@@ -33,12 +38,18 @@
 			"phpcbf"
 		],
 		"phan": "phan -d . --long-progress-bar",
-		"phpcs": "phpcs -sp --cache"
+		"phpcs": "phpcs -sp --cache",
+		"phpunit": "phpunit"
 	},
 	"config": {
 		"allow-plugins": {
 			"composer/installers": true,
 			"dealerdirect/phpcodesniffer-composer-installer": true
+		}
+	},
+	"autoload-dev": {
+		"psr-4": {
+			"MediaWiki\\Extension\\CollabPads\\Backend\\Tests\\": "tests/phpunit"
 		}
 	}
 }

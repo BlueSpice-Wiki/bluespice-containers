@@ -4,69 +4,58 @@ namespace MediaWiki\Extension\CollabPads\Backend\Model;
 
 class TableSelection extends Selection {
 
-	/**
-	 * @var int
-	 */
+	/** @var Range */
+	private Range $tableRange;
+
+	/** @var mixed */
+	private $fromCol;
+
+	/** @var mixed */
+	private $fromRow;
+
+	/** @var mixed */
 	private $toCol;
 
-	/**
-	 * @var int
-	 */
+	/** @var mixed */
 	private $toRow;
 
 	/**
-	 * @var int
+	 * @param Range $tableRange
+	 * @param mixed $fromCol
+	 * @param mixed $fromRow
+	 * @param mixed $toCol
+	 * @param mixed $toRow
 	 */
-	private $fromCol;
-
-	/**
-	 * @var int
-	 */
-	private $fromRow;
-
-	/**
-	 * @param Range $range
-	 * @param int $fromCol
-	 * @param int $fromRow
-	 * @param int $toCol
-	 * @param int $toRow
-	 */
-	public function __construct( Range $range, $fromCol, $fromRow, $toCol, $toRow ) {
-		parent::__construct( $range );
-		$this->toCol = $toCol;
-		$this->toRow = $toRow;
+	public function __construct( Range $tableRange, $fromCol, $fromRow, $toCol, $toRow ) {
+		$this->tableRange = $tableRange;
 		$this->fromCol = $fromCol;
 		$this->fromRow = $fromRow;
+		$this->toCol = $toCol;
+		$this->toRow = $toRow;
 	}
 
 	/**
-	 * @return array[]
+	 * @inheritDoc
 	 */
-	public function jsonSerialize(): mixed {
+	public function translateByTransactionWithAuthor( Transaction $transaction, int $authorId ): Selection {
+		$newRange = $transaction->translateRangeWithAuthor( $this->tableRange, $authorId );
+		if ( $newRange->isCollapsed() ) {
+			return new NullSelection();
+		}
+		return new self( $newRange, $this->fromCol, $this->fromRow, $this->toCol, $this->toRow );
+	}
+
+	/**
+	 * @return array
+	 */
+	public function jsonSerialize(): array {
 		return [
 			'type' => 'table',
-			'tableRange' => [
-				'type' => 'range',
-				'from' => $this->getRange()->getFrom(),
-				'to' => $this->getRange()->getTo()
-			],
+			'tableRange' => $this->tableRange,
 			'fromCol' => $this->fromCol,
 			'fromRow' => $this->fromRow,
 			'toCol' => $this->toCol,
 			'toRow' => $this->toRow
 		];
-	}
-
-	/**
-	 * @param Transaction $transaction
-	 * @param int $author
-	 * @return $this
-	 */
-	public function translateByTransactionWithAuthor( Transaction $transaction, int $author ): Selection {
-		$newRange = $transaction->translateRangeWithAuthor( $this->getRange(), $author );
-		if ( $newRange->isCollapsed() ) {
-			return new NullSelection();
-		}
-		return new static( $newRange, $this->fromCol, $this->fromRow, $this->toCol, $this->toRow );
 	}
 }

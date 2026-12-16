@@ -2,27 +2,16 @@
 
 namespace MediaWiki\Extension\CollabPads\Backend\Model;
 
+/**
+ * Port of ve.Range
+ */
 class Range implements \JsonSerializable {
 
-	/**
-	 * @var int
-	 */
-	private $from;
+	/** @var int */
+	private int $from;
 
-	/**
-	 * @var int
-	 */
-	private $to;
-
-	/**
-	 * @var int
-	 */
-	private $start;
-
-	/**
-	 * @var int
-	 */
-	private $end;
+	/** @var int */
+	private int $to;
 
 	/**
 	 * @param int $from
@@ -31,23 +20,14 @@ class Range implements \JsonSerializable {
 	public function __construct( int $from, int $to ) {
 		$this->from = $from;
 		$this->to = $to;
-		$this->start = min( $from, $to );
-		$this->end = max( $from, $to );
 	}
 
 	/**
-	 * @param array $range
-	 * @return static
+	 * @param array $hash
+	 * @return self
 	 */
-	public static function newFromData( array $range ) {
-		return new static( $range['from'], $range['to'] );
-	}
-
-	/**
-	 * @return int|mixed
-	 */
-	public function getStart(): mixed {
-		return $this->start;
+	public static function newFromHash( array $hash ): self {
+		return new self( (int)$hash['from'], (int)$hash['to'] );
 	}
 
 	/**
@@ -58,17 +38,24 @@ class Range implements \JsonSerializable {
 	}
 
 	/**
-	 * @return int|mixed
+	 * @return int
 	 */
-	public function getEnd(): mixed {
-		return $this->end;
+	public function getTo(): int {
+		return $this->to;
 	}
 
 	/**
 	 * @return int
 	 */
-	public function getTo(): int {
-		return $this->to;
+	public function getStart(): int {
+		return min( $this->from, $this->to );
+	}
+
+	/**
+	 * @return int
+	 */
+	public function getEnd(): int {
+		return max( $this->from, $this->to );
 	}
 
 	/**
@@ -79,20 +66,20 @@ class Range implements \JsonSerializable {
 	}
 
 	/**
-	 * @return mixed
-	 */
-	public function jsonSerialize(): mixed {
-		return [
-			'from' => $this->from,
-			'to' => $this->to
-		];
-	}
-
-	/**
 	 * @return bool
 	 */
 	public function isCollapsed(): bool {
 		return $this->from === $this->to;
 	}
 
+	/**
+	 * @return array
+	 */
+	public function jsonSerialize(): array {
+		return [
+			'type' => 'range',
+			'from' => $this->from,
+			'to' => $this->to
+		];
+	}
 }

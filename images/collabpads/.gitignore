@@ -1,5 +1,6 @@
 /composer.lock
 /vendor
-mongo/
+/mongo/
 config.php
 .env
+/.phpunit.result.cache

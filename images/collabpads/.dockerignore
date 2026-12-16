@@ -1,0 +1,7 @@
+vendor
+tests
+.phpunit.result.cache
+.phpunit.cache
+config.php
+*.env
+.env

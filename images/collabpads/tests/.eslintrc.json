@@ -1,0 +1,28 @@
+{
+	"root": true,
+	"extends": [
+		"wikimedia/server"
+	],
+	"parserOptions": {
+		"sourceType": "commonjs",
+		"ecmaVersion": 2022
+	},
+	"env": {
+		"node": true,
+		"es2022": true
+	},
+	"settings": {
+		"node": {
+			"version": ">=22.4.0"
+		}
+	},
+	"globals": {
+		"WebSocket": "readonly"
+	},
+	"rules": {
+		"max-len": "off",
+		"no-bitwise": "off",
+		"no-console": "off",
+		"n/no-process-exit": "off"
+	}
+}

@@ -2,62 +2,213 @@
 
 namespace MediaWiki\Extension\CollabPads\Backend\Model;
 
-use Exception;
+use MediaWiki\Extension\CollabPads\Backend\JsonCodec;
+use UnexpectedValueException;
 
-class Change implements \JsonSerializable {
+/**
+ * Port of the parts of ve.dm.Change that the rebase server needs.
+ *
+ * As in VisualEditor, there is one store per transaction (possibly empty);
+ * storeLengthAtTransaction[i] is the length of the merged store after
+ * transaction i.
+ */
+class Change {
 
-	/**
-	 * @var int
-	 */
-	private $start;
+	/** @var int */
+	private int $start;
 
-	/**
-	 * @var array
-	 */
-	private $transactions;
+	/** @var Transaction[] */
+	private array $transactions;
 
-	/**
-	 * @var array
-	 */
-	private $selections;
+	/** @var Store */
+	private Store $store;
 
-	/**
-	 * @var Store
-	 */
-	private $store;
+	/** @var int[] */
+	private array $storeLengthAtTransaction = [];
 
-	/**
-	 * @var array
-	 */
-	private $storeLengthAtTransaction;
+	/** @var Selection[] authorId => Selection */
+	private array $selections;
 
 	/**
 	 * @param int $start
-	 * @param array $transactions
-	 * @param array $selections
-	 * @param array $stores
+	 * @param Transaction[] $transactions
+	 * @param Store[] $stores One per transaction; missing entries are treated as empty
+	 * @param Selection[] $selections authorId => Selection
 	 */
-	public function __construct( int $start, array $transactions, array $selections, array $stores ) {
+	public function __construct(
+		int $start = 0, array $transactions = [], array $stores = [], array $selections = []
+	) {
 		$this->start = $start;
-		$this->transactions = $this->normalizeTransactions( $transactions );
+		$this->transactions = array_values( $transactions );
+		$this->store = new Store();
+		$stores = array_values( $stores );
+		foreach ( $this->transactions as $i => $transaction ) {
+			if ( isset( $stores[$i] ) ) {
+				$this->store->merge( $stores[$i] );
+			}
+			$this->storeLengthAtTransaction[] = $this->store->getLength();
+		}
 		$this->selections = $selections;
-		$this->store = new Store( [], [] );
-		$this->storeLengthAtTransaction = [];
-		if ( $stores ) {
-			foreach ( $stores as $store ) {
-				if ( !$store ) {
-					continue;
+	}
+
+	/**
+	 * Port of ve.dm.Change.static.deserialize (with preserveStoreValues)
+	 *
+	 * @param array $data
+	 * @return Change
+	 * @throws UnexpectedValueException
+	 */
+	public static function deserialize( array $data ): Change {
+		if ( !isset( $data['start'] ) || !is_numeric( $data['start'] ) ) {
+			throw new UnexpectedValueException( 'Change without start' );
+		}
+		$transactions = [];
+		$prevInfo = null;
+		foreach ( (array)( $data['transactions'] ?? [] ) as $serialized ) {
+			if ( is_string( $serialized ) ) {
+				// Abbreviated insertion that continues the previous one
+				if ( !$prevInfo ) {
+					throw new UnexpectedValueException( 'Abbreviated transaction without predecessor' );
 				}
-				if ( is_array( $store ) ) {
-					$store = Store::fromData( $store );
+				$insertion = JsonCodec::splitCodeUnits( $serialized );
+				$annotations = $prevInfo['uniformInsert']['annotations'] ?? null;
+				if ( $annotations ) {
+					$insertion = array_map( static function ( $unit ) use ( $annotations ) {
+						return [ $unit, $annotations ];
+					}, $insertion );
 				}
-				if ( $store->getLength() === 0 ) {
-					continue;
+				$ops = [
+					[ 'type' => 'retain', 'length' => $prevInfo['end'] ],
+					[ 'type' => 'replace', 'remove' => [], 'insert' => $insertion ],
+					[ 'type' => 'retain', 'length' => $prevInfo['docLength'] - $prevInfo['end'] ]
+				];
+				if ( $ops[2]['length'] === 0 ) {
+					array_pop( $ops );
 				}
-				$this->store->merge( $store );
-				$this->storeLengthAtTransaction[] = $this->store->getLength();
+				$transaction = new Transaction( $ops, $prevInfo['authorId'] );
+			} elseif ( is_array( $serialized ) ) {
+				$transaction = Transaction::deserialize( $serialized );
+				if ( $prevInfo && !array_key_exists( 'a', $serialized ) ) {
+					$transaction->setAuthor( $prevInfo['authorId'] );
+				}
+			} else {
+				throw new UnexpectedValueException( 'Invalid serialized transaction' );
+			}
+			$transactions[] = $transaction;
+			$prevInfo = self::getTransactionInfo( $transaction );
+		}
+
+		$stores = [];
+		foreach ( (array)( $data['stores'] ?? [] ) as $i => $store ) {
+			$stores[$i] = Store::deserialize( $store );
+		}
+
+		$selections = [];
+		foreach ( (array)( $data['selections'] ?? [] ) as $authorId => $selection ) {
+			$selections[(int)$authorId] = Selection::newFromHash( (array)$selection );
+		}
+
+		return new self( (int)$data['start'], $transactions, $stores, $selections );
+	}
+
+	/**
+	 * Port of ve.dm.Change#serialize (with preserveStoreValues), but without
+	 * abbreviating transactions, which is optional for the receiver
+	 *
+	 * @return array
+	 */
+	public function serialize(): array {
+		$data = [
+			'start' => $this->start,
+			'transactions' => array_map( static function ( Transaction $tx ) {
+				return $tx->jsonSerialize();
+			}, $this->transactions )
+		];
+		$stores = array_map( static function ( Store $store ) {
+			return $store->serialize();
+		}, $this->getStores() );
+		if ( array_filter( $stores, static fn ( $s ) => $s !== null ) ) {
+			$data['stores'] = $stores;
+		}
+		if ( $this->selections ) {
+			$selections = [];
+			foreach ( $this->selections as $authorId => $selection ) {
+				$selections[(string)$authorId] = $selection->jsonSerialize();
+			}
+			$data['selections'] = (object)$selections;
+		}
+		return $data;
+	}
+
+	/**
+	 * Port of ve.dm.Change.static.getTransactionInfo (unpatched: removals are
+	 * ignored, as by the senders that may abbreviate)
+	 *
+	 * @param Transaction $tx
+	 * @return array|null
+	 */
+	private static function getTransactionInfo( Transaction $tx ): ?array {
+		$ops = $tx->getOperations();
+		$op0 = $ops[0] ?? null;
+		$op1 = $ops[1] ?? null;
+		$op2 = $ops[2] ?? null;
+		if ( $op0 && $op0['type'] === 'replace' && ( !$op1 || $op1['type'] === 'retain' ) && !$op2 ) {
+			$replaceOp = $op0;
+			$start = 0;
+			$end = count( $replaceOp['insert'] );
+			$docLength = $end;
+		} elseif (
+			$op0 && $op0['type'] === 'retain' && $op1 && $op1['type'] === 'replace' &&
+			( !$op2 || $op2['type'] === 'retain' )
+		) {
+			$replaceOp = $op1;
+			$start = $op0['length'];
+			$end = $start + count( $replaceOp['insert'] );
+			$docLength = $end + ( $op2 ? $op2['length'] : 0 );
+		} else {
+			return null;
+		}
+		return [
+			'start' => $start,
+			'end' => $end,
+			'docLength' => $docLength,
+			'authorId' => $tx->getAuthor(),
+			'uniformInsert' => self::getUniformText( $replaceOp['insert'] )
+		];
+	}
+
+	/**
+	 * @param array $items
+	 * @return array|null
+	 */
+	private static function getUniformText( array $items ): ?array {
+		if ( !$items ) {
+			return null;
+		}
+		$annotationString = null;
+		$annotations = [];
+		foreach ( $items as $item ) {
+			if ( is_string( $item ) ) {
+				$unit = $item;
+				$itemAnnotations = [];
+			} elseif ( is_array( $item ) && array_is_list( $item ) && is_string( $item[0] ?? null ) ) {
+				$unit = $item[0];
+				$itemAnnotations = is_array( $item[1] ?? null ) ? $item[1] : [];
+			} else {
+				return null;
+			}
+			if ( !JsonCodec::isSingleCodeUnit( $unit ) ) {
+				return null;
+			}
+			$string = implode( ',', $itemAnnotations );
+			if ( $annotationString === null ) {
+				$annotationString = $string;
+				$annotations = $itemAnnotations;
+			} elseif ( $annotationString !== $string ) {
+				return null;
 			}
 		}
+		return [ 'annotations' => $annotations, 'annotationString' => $annotationString ];
 	}
 
 	/**
@@ -65,137 +216,6 @@ class Change implements \JsonSerializable {
 	 */
 	public function getStart(): int {
 		return $this->start;
-	}
-
-	/**
-	 * @param int $start
-	 * @return void
-	 */
-	public function setStart( int $start ) {
-		$this->start = $start;
-	}
-
-	/**
-	 * @return Transaction[]
-	 */
-	public function getTransactions(): array {
-		// Return clones to prevent modifications
-		return array_map( static function ( Transaction $transaction ) {
-			return new Transaction( $transaction->getOperations(), $transaction->getAuthor() );
-		}, $this->transactions );
-	}
-
-	/**
-	 * @return array
-	 */
-	public function getSelections(): array {
-		return $this->selections;
-	}
-
-	/**
-	 * @return array
-	 */
-	public function getStores(): array {
-		$start = 0;
-		$stores = [];
-		for ( $i = 0; $i < $this->getLength(); $i++ ) {
-			if ( !isset( $this->storeLengthAtTransaction[$i] ) ) {
-				continue;
-			}
-			$end = $this->storeLengthAtTransaction[$i];
-			$sliced = $this->store->slice( $start, $end );
-			if ( $sliced->getLength() > 0 ) {
-				$stores[] = $sliced;
-			}
-			$start = $end;
-		}
-		return $stores;
-	}
-
-	/**
-	 * @param int $length
-	 * @return Change
-	 */
-	public function truncate( int $length ): Change {
-		return new Change(
-			$this->start,
-			array_slice( $this->transactions, 0, $length ),
-			[],
-			array_slice( $this->getStores(), 0, $length )
-		);
-	}
-
-	/**
-	 * @param Change $otherChange
-	 * @return Change
-	 * @throws Exception
-	 */
-	public function concat( Change $otherChange ): Change {
-		if ( $otherChange->getStart() !== $this->start + $this->getLength() ) {
-			throw new Exception( 'Concat: this ends at ' . ( $this->start + $this->getLength() ) .
-				' but other starts at ' . $otherChange->getStart() );
-		}
-
-		return new Change(
-			$this->start,
-			array_merge( $this->getTransactions(), $otherChange->getTransactions() ),
-			$otherChange->getSelections(),
-			array_merge( $this->getStores(), $otherChange->getStores() )
-		);
-	}
-
-	/**
-	 * @param Transaction $transaction
-	 * @param int $storeLength
-	 * @return void
-	 */
-	public function pushTransaction( Transaction $transaction, int $storeLength ) {
-		$this->transactions[] = $transaction;
-		$this->storeLengthAtTransaction[] = $storeLength;
-	}
-
-	/**
-	 * @param Change $other
-	 * @return void
-	 * @throws Exception
-	 */
-	public function push( Change $other ) {
-		if ( $other->getStart() !== $this->start + $this->getLength() ) {
-			throw new Exception( 'Push: this ends at ' . ( $this->start + $this->getLength() ) .
-				' but other starts at ' . $other->getStart() );
-		}
-
-		$stores = $other->getStores();
-		foreach ( $other->getTransactions() as $i => $transaction ) {
-			$store = $stores[ $i ] ?? null;
-			if ( $store ) {
-				$this->store->merge( $store );
-			}
-			$this->pushTransaction( $transaction, $this->store->getLength() );
-		}
-		$this->selections = $other->selections;
-	}
-
-	/**
-	 * @param int $authorId
-	 * @param Selection $selection
-	 * @return void
-	 */
-	public function setSelection( int $authorId, Selection $selection ) {
-		$this->selections[ $authorId ] = $selection->jsonSerialize();
-	}
-
-	/**
-	 * @param int $start
-	 * @return Change
-	 */
-	public function mostRecent( int $start ): Change {
-		return new Change(
-			$start,
-			array_slice( $this->transactions, $start - $this->start ),
-			$this->selections,
-			array_slice( $this->getStores(), $start - $this->start )
-		);
 	}
 
 	/**
@@ -209,174 +229,145 @@ class Change implements \JsonSerializable {
 	 * @return bool
 	 */
 	public function isEmpty(): bool {
-		return count( $this->transactions ) === 0 && count( $this->selections ) === 0;
+		return !$this->transactions && !$this->selections;
 	}
 
 	/**
-	 * @return array
+	 * @return Transaction[] Copies, so callers can not modify this change
 	 */
-	public function jsonSerialize(): mixed {
-		return [
-			'start' => $this->getStart(),
-			'transactions' => $this->getTransactions(),
-			'selections' => $this->getSelections(),
-			'stores' => $this->getStores()
-		];
+	public function getTransactions(): array {
+		return array_map( static fn ( Transaction $tx ) => clone $tx, $this->transactions );
 	}
 
 	/**
-	 * @param array $transactions
-	 * @return Transaction[]
+	 * @return Selection[]
 	 */
-	private function normalizeTransactions( array $transactions ): array {
-		$normalized = [];
-		$lastInfo = null;
-		foreach ( $transactions as $transaction ) {
-			if ( $transaction instanceof Transaction ) {
-				$normalized[] = $transaction;
-				continue;
-			}
-
-			if ( is_string( $transaction ) ) {
-				if ( !$lastInfo ) {
-					continue;
-				}
-				$insertion = Transaction::split( $transaction );
-				$this->annotateInsertion( $insertion, $lastInfo );
-
-				$transaction = new Transaction( [
-					[ 'type' => 'retain', 'length' => $lastInfo['end'] ],
-					[ 'type' => 'replace', 'remove' => [], 'insert' => $insertion ],
-					[ 'type' => 'retain', 'length' => $lastInfo['docLength'] - $lastInfo['end'] ]
-				], $lastInfo['author'] );
-			} else {
-				$hasAuthor = isset( $transaction['a'] );
-				if ( !$hasAuthor && $lastInfo ) {
-					$transaction['a'] = $lastInfo['author'];
-				}
-				$transaction = Transaction::fromMinified( $transaction );
-			}
-			$normalized[] = $transaction;
-			$lastInfo = $this->getTransactionInfo( $transaction );
-		}
-
-		return $normalized;
+	public function getSelections(): array {
+		return $this->selections;
 	}
 
 	/**
-	 * @param Transaction $transaction
-	 * @return array|null
+	 * @param int $authorId
+	 * @param Selection $selection
 	 */
-	private function getTransactionInfo( Transaction $transaction ): ?array {
-		$op0 = $transaction->getOperations()[0] ?? null;
-		$op1 = $transaction->getOperations()[1] ?? null;
-		$op2 = $transaction->getOperations()[2] ?? null;
-
-		if ( $op0 && $op0['type'] === 'replace' && ( !$op1 || $op1['type'] === 'retain' ) && !$op2 ) {
-			$replaceOp = $op0;
-			$start = 0;
-			$end = $start + count( $replaceOp['insert'] ?? [] );
-			$docLength = $end;
-		} elseif (
-			$op0 && $op0['type'] === 'retain' && $op1 && $op1['type'] === 'replace' &&
-			( !$op2 || $op2['type'] === 'retain' )
-		) {
-			$replaceOp = $op1;
-			$start = $op0['length'];
-			$end = $start + count( $replaceOp['insert'] ?? [] );
-			$docLength = $end + ( $op2 ? $op2['length'] : 0 );
-		} else {
-			return null;
-		}
-
-		return [
-			'start' => $start,
-			'end' => $end,
-			'docLength' => $docLength,
-			'author' => $transaction->getAuthor(),
-			'uniformInsert' => $this->getUniformInsert( $replaceOp['insert'] ?? [] )
-		];
+	public function setSelection( int $authorId, Selection $selection ): void {
+		$this->selections[$authorId] = $selection;
 	}
 
 	/**
-	 * @param array $items
-	 * @return array|null
+	 * @param Selection[] $selections
 	 */
-	private function getUniformInsert( array $items ) {
-		$codeUnits = [];
-		if ( count( $items ) === 0 ) {
-			return null;
-		}
-		$codeUnit = $this->getSingleCodeUnit( $items[0] );
-		if ( $codeUnit === null ) {
-			return null;
-		}
-		$codeUnits[] = $codeUnit;
-		$annotations = $this->getAnnotations( $items[0] );
-		$annotationString = implode( ',', $annotations );
-		for ( $i = 1, $iLen = count( $items ); $i < $iLen; $i++ ) {
-			$codeUnit = $this->getSingleCodeUnit( $items[$i] );
-			if ( $codeUnit === null ) {
-				return null;
-			}
-			$codeUnits[] = $codeUnit;
-			if ( $annotationString !== implode( ',', $this->getAnnotations( $items[$i] ) ) ) {
-				return null;
-			}
-		}
-
-		return [
-			'text' => implode( '', $codeUnits ),
-			'annotations' => $annotations,
-			'annotationString' => $annotationString
-		];
+	public function setSelections( array $selections ): void {
+		$this->selections = $selections;
 	}
 
 	/**
-	 * @param mixed $item
-	 * @return mixed|string|null
+	 * Attribute all transactions and selections to one author. The server uses
+	 * this so that a client can not submit changes in another author's name.
+	 *
+	 * @param int $authorId
 	 */
-	private function getSingleCodeUnit( $item ) {
-		if ( is_string( $item ) && mb_strlen( $item ) === 1 ) {
-			return $item;
+	public function forceAuthor( int $authorId ): void {
+		foreach ( $this->transactions as $transaction ) {
+			$transaction->setAuthor( $authorId );
 		}
-		if ( is_array( $item ) ) {
-			$first = $item[0] ?? null;
-			if ( is_string( $first ) && mb_strlen( $first ) === 1 ) {
-				return $first;
-			}
-		}
-		return null;
+		$this->selections = isset( $this->selections[$authorId] ) ?
+			[ $authorId => $this->selections[$authorId] ] : [];
 	}
 
 	/**
-	 * @param mixed $item
-	 * @return array
+	 * @return Store[] One store per transaction
 	 */
-	private function getAnnotations( $item ): array {
-		if ( is_string( $item ) ) {
-			return [];
-		} elseif ( isset( $item['annotations'] ) ) {
-			return $item['annotations'];
-		} elseif ( isset( $item[1] ) ) {
-			return $item[1];
-		} else {
-			return [];
+	public function getStores(): array {
+		$stores = [];
+		$start = 0;
+		foreach ( $this->transactions as $i => $transaction ) {
+			$end = $this->storeLengthAtTransaction[$i] ?? null;
+			$stores[] = $this->store->slice( $start, $end );
+			$start = $end ?? $this->store->getLength();
 		}
+		return $stores;
 	}
 
 	/**
-	 * @param array &$insertion
-	 * @param array $lastInfo
-	 * @return void
+	 * @param int $length
+	 * @return Change
 	 */
-	private function annotateInsertion( array &$insertion, array $lastInfo ) {
-		$annotations = $lastInfo['uniformInsert']['annotations'] ?? null;
-		if ( !is_array( $annotations ) || !count( $annotations ) ) {
+	public function truncate( int $length ): Change {
+		return new self(
+			$this->start,
+			array_slice( $this->getTransactions(), 0, $length ),
+			array_slice( $this->getStores(), 0, $length ),
+			[]
+		);
+	}
+
+	/**
+	 * @param int $start
+	 * @return Change
+	 */
+	public function mostRecent( int $start ): Change {
+		if ( $start < $this->start ) {
+			throw new UnexpectedValueException( "Start $start is before the start of this change ({$this->start})" );
+		}
+		return new self(
+			$start,
+			array_slice( $this->getTransactions(), $start - $this->start ),
+			array_slice( $this->getStores(), $start - $this->start ),
+			$this->selections
+		);
+	}
+
+	/**
+	 * @param Change $other
+	 * @return Change
+	 * @throws UnexpectedValueException
+	 */
+	public function concat( Change $other ): Change {
+		if ( $other->start !== $this->start + $this->getLength() ) {
+			throw new UnexpectedValueException( 'this ends at ' . ( $this->start + $this->getLength() ) .
+				' but other starts at ' . $other->start );
+		}
+		return new self(
+			$this->start,
+			array_merge( $this->getTransactions(), $other->getTransactions() ),
+			array_merge( $this->getStores(), $other->getStores() ),
+			$other->selections
+		);
+	}
+
+	/**
+	 * @param Change $other
+	 * @throws UnexpectedValueException
+	 */
+	public function push( Change $other ): void {
+		if ( $other->start !== $this->start + $this->getLength() ) {
+			throw new UnexpectedValueException( 'this ends at ' . ( $this->start + $this->getLength() ) .
+				' but other starts at ' . $other->start );
+		}
+		$stores = $other->getStores();
+		foreach ( $other->getTransactions() as $i => $transaction ) {
+			$this->store->merge( $stores[$i] );
+			$this->transactions[] = $transaction;
+			$this->storeLengthAtTransaction[] = $this->store->getLength();
+		}
+		$this->selections = $other->selections;
+	}
+
+	/**
+	 * Drop transactions before $start, to bound memory. mostRecent() can then
+	 * only be called with a start >= $start.
+	 *
+	 * @param int $start
+	 */
+	public function dropBefore( int $start ): void {
+		if ( $start <= $this->start ) {
 			return;
 		}
-		foreach ( $insertion as $i => $item ) {
-			$insertion[$i] = [ $item, array_slice( $annotations, 0 ) ];
-		}
+		$tail = $this->mostRecent( min( $start, $this->start + $this->getLength() ) );
+		$this->start = $tail->start;
+		$this->transactions = $tail->transactions;
+		$this->store = $tail->store;
+		$this->storeLengthAtTransaction = $tail->storeLengthAtTransaction;
 	}
 }
