@@ -2,57 +2,61 @@
 
 namespace MediaWiki\Extension\CollabPads\Backend\Model;
 
-class Store implements \JsonSerializable {
+/**
+ * Port of ve.dm.HashValueStore. Values are opaque.
+ */
+class Store {
+
+	/** @var string[] */
+	private array $hashes;
+
+	/** @var array hash => value */
+	private array $hashStore;
 
 	/**
-	 * @var array
-	 */
-	private $hashes = [];
-
-	/**
-	 * @var array
-	 */
-	private $hashStore = [];
-
-	/**
-	 * @param array $hashes
+	 * @param string[] $hashes
 	 * @param array $hashStore
 	 */
-	public function __construct( array $hashes, array $hashStore ) {
-		$this->hashes = $hashes;
+	public function __construct( array $hashes = [], array $hashStore = [] ) {
+		$this->hashes = array_values( $hashes );
 		$this->hashStore = $hashStore;
 	}
 
 	/**
-	 * @return array
+	 * @param array|\stdClass|null $data Serialized store
+	 * @return self
+	 */
+	public static function deserialize( $data ): self {
+		if ( !$data ) {
+			return new self();
+		}
+		$data = (array)$data;
+		return new self( $data['hashes'] ?? [], (array)( $data['hashStore'] ?? [] ) );
+	}
+
+	/**
+	 * @return array|null Null for an empty store, as in VisualEditor
+	 */
+	public function serialize(): ?array {
+		if ( !$this->hashes ) {
+			return null;
+		}
+		$hashStore = [];
+		foreach ( $this->hashes as $hash ) {
+			$hashStore[$hash] = $this->hashStore[$hash];
+		}
+		return [
+			'hashes' => $this->hashes,
+			// Force a JSON object, even for hashes that look numeric
+			'hashStore' => (object)$hashStore
+		];
+	}
+
+	/**
+	 * @return string[]
 	 */
 	public function getHashes(): array {
 		return $this->hashes;
-	}
-
-	/**
-	 * @return array
-	 */
-	public function getHashStore(): array {
-		return $this->hashStore;
-	}
-
-	/**
-	 * @param mixed $data
-	 * @return self
-	 */
-	public static function fromData( $data ) {
-		if ( !$data ) {
-			return new self( [], [] );
-		}
-		return new self( $data['hashes'], $data['hashStore'] );
-	}
-
-	public function jsonSerialize(): mixed {
-		return [
-			'hashes' => $this->hashes,
-			'hashStore' => $this->hashStore
-		];
 	}
 
 	/**
@@ -64,53 +68,46 @@ class Store implements \JsonSerializable {
 
 	/**
 	 * @param Store $other
-	 * @return void
 	 */
-	public function merge( Store $other ) {
+	public function merge( Store $other ): void {
 		if ( $other === $this ) {
 			return;
 		}
-
-		foreach ( $other->getHashes() as $otherHash ) {
-			if ( !array_key_exists( $otherHash, $this->hashStore ) ) {
-				$this->hashStore[ $otherHash ] = $other->hashStore[ $otherHash ];
-				$this->hashes[] = $otherHash;
+		foreach ( $other->hashes as $hash ) {
+			if ( !array_key_exists( $hash, $this->hashStore ) ) {
+				$this->hashStore[$hash] = $other->hashStore[$hash];
+				$this->hashes[] = $hash;
 			}
 		}
 	}
 
 	/**
 	 * @param int $start
-	 * @param int $end
+	 * @param int|null $end
 	 * @return Store
 	 */
-	public function slice( int $start, int $end ): Store {
-		$newHashes = array_slice( $this->hashes, $start, $end - $start );
-		$newHashStore = [];
-		foreach ( $newHashes as $hash ) {
-			$newHashStore[ $hash ] = $this->hashStore[ $hash ];
+	public function slice( int $start, ?int $end = null ): Store {
+		$hashes = array_slice( $this->hashes, $start, $end === null ? null : max( 0, $end - $start ) );
+		$hashStore = [];
+		foreach ( $hashes as $hash ) {
+			$hashStore[$hash] = $this->hashStore[$hash];
 		}
-
-		return new self( $newHashes, $newHashStore );
+		return new self( $hashes, $hashStore );
 	}
 
 	/**
 	 * @param Store $omit
 	 * @return Store
 	 */
-	public function difference( Store $omit ) {
-		if ( $omit instanceof Store ) {
-			$omit = $omit->getHashStore();
-		}
-		$newHashes = [];
-		$newHashStore = [];
-
+	public function difference( Store $omit ): Store {
+		$hashes = [];
+		$hashStore = [];
 		foreach ( $this->hashes as $hash ) {
-			if ( !array_key_exists( $hash, $omit ) ) {
-				$newHashes[] = $hash;
-				$newHashStore[ $hash ] = $this->hashStore[ $hash ];
+			if ( !array_key_exists( $hash, $omit->hashStore ) ) {
+				$hashes[] = $hash;
+				$hashStore[$hash] = $this->hashStore[$hash];
 			}
 		}
-		return new Store( $newHashes, $newHashStore );
+		return new self( $hashes, $hashStore );
 	}
 }

@@ -4,23 +4,17 @@ namespace MediaWiki\Extension\CollabPads\Backend\Model;
 
 class NullSelection extends Selection {
 
-	public function __construct() {
-		return parent::__construct( new Range( 0, 0 ) );
+	/**
+	 * @inheritDoc
+	 */
+	public function translateByTransactionWithAuthor( Transaction $transaction, int $authorId ): Selection {
+		return $this;
 	}
 
 	/**
-	 * @return array[]
+	 * @return array
 	 */
-	public function jsonSerialize(): mixed {
-		return [ 'type' => null ];
-	}
-
-	/**
-	 * @param Transaction $transaction
-	 * @param int $author
-	 * @return $this
-	 */
-	public function translateByTransactionWithAuthor( Transaction $transaction, int $author ): Selection {
-		return new self;
+	public function jsonSerialize(): array {
+		return [ 'type' => 'null' ];
 	}
 }
