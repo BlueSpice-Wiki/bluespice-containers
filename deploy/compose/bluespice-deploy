@@ -68,6 +68,14 @@ if [ "${LETSENCRYPT}" == "true" ]; then
 	EXTENDED_TOOLS="${EXTENDED_TOOLS} -f docker-compose.proxy-letsencrypt.yml"
 fi
 EXTENDED_TOOLS="${EXTENDED_TOOLS} -f docker-compose.proxy.yml"
+# Optional frontend cache (Varnish) in front of `wiki-web`, see `docker-compose.proxy.yml`
+if [ "${FRONTENDCACHE}" == "true" ]; then
+	export COMPOSE_PROFILES="${COMPOSE_PROFILES:+${COMPOSE_PROFILES},}frontendcache"
+	# The proxy must route the wiki host to `frontendcache` only
+	export WIKI_WEB_VIRTUAL_HOST=""
+else
+	export WIKI_WEB_VIRTUAL_HOST="${WIKI_HOST}"
+fi
 if [ "${RUN_BACKUP}" == "true" ]; then
 	export BACKUP_ACTION="run-backups"
 	export BACKUP_RESTART="always"
